@@ -20,9 +20,9 @@ What Stellaris Overseer can do, what is being worked towards, and what nobody ha
 | ✅ | **Blackout.** The whole app on dark paper. | 1.3 |
 | ✅ | **People.** What your factions want, and how to push your ethics. | 1.4 |
 | ✅ | **Research pace and war chest.** Whether you're behind on research, and whether you can afford a war. | 1.4 |
-| ✅ | **History.** Charts of every empire, a map that plays the years back, and each empire's story in chapters. | Next release |
-| ✅ | **Fallen empires.** What each one is like, what never to do, and when it can wake. | Next release |
-| ✅ | **Science.** Every dig, anomaly, rift and project: what it pays, what's a trap, and a plan for your scientists. | Next release |
+| ✅ | **History.** Charts of every empire, a map that plays the years back, and each empire's story in chapters. | 1.5 |
+| ✅ | **Fallen empires.** What each one is like, what never to do, and when it can wake. | 1.5 |
+| ✅ | **Science.** Every dig, anomaly, rift and project: what it pays, what's a trap, and a plan for your scientists. | 1.5 |
 
 ## 🔭 On the horizon
 
