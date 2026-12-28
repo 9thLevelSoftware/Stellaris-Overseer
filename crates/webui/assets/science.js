@@ -51,7 +51,7 @@
   const goalOf = f => f.road && f.road.ri && f.k === 'dig' ? {i: 'relic', t: f.road.n, s: f.road.g} : f.pays[0];
   const odds = p => { const m = /^((?:One|Two|Three|Four|Seven|Nine|Half)\b[^.]*\btimes?\b[^.]*|\d+% of the time)/.exec(p.s || ''); return m ? ', ' + m[1].charAt(0).toLowerCase() + m[1].slice(1) : ''; };
   const top = f => { const p = goalOf(f); return p ? `${res(p.i, 's')}<span>${esc(p.t)}${esc(odds(p))}</span>` : ''; };
-  const where = f => f.sys == null ? (f.k === 'act' || f.k === 'proj' ? 'Your whole empire' : 'Not on the map yet') : `${esc(X.sname(f.sys))}${X.isMe((d.sys.get(f.sys) || {}).o) ? ' · yours' : f.j ? ` · ${f.j} ${f.j === 1 ? 'jump' : 'jumps'} from your border` : ''}`;
+  const where = f => f.sys == null ? (f.k === 'act' || f.k === 'proj' ? 'Your whole empire' : 'Not on the map yet') : `${esc(X.sname(f.sys))}${X.isMe((d.sys.get(f.sys) || {}).o) ? ' · yours' : f.j ? ` · ${f.j} ${f.j === 1 ? 'jump' : 'jumps'} from ${X.nomad() ? 'you' : 'your border'}` : ''}`;
 
   // ------------------------------------------------------------------ rows
   const thumb = f => `<span class="sc-th s-${f.st}">${pic(f)}${f.ri || f.road && f.road.ri && f.k === 'dig' ? `<i class="rl">${relic(f.road && f.road.ri || f.ri)}</i>` : ''}</span>`;

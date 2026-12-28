@@ -186,17 +186,18 @@
     if (!m) { el.innerHTML = '<div class="temp">NO MEGASTRUCTURE DATA IN THIS SAVE.</div>'; return; }
     const names = resNames(st);
     const chip = (k, v, sign) => `<span title="${esc(names[k] || readable(k))}">${resIcon(k, '')}${sign || ''}${A.short(v)}</span>`;
+    const nomad = st.report.header.nomadic;
     const chips = (o, sign) => { const e = Object.entries(o || {}).filter(([, v]) => Math.abs(v) >= 0.05).sort((a, b) => b[1] - a[1]); return e.length ? `<span class="ck">${e.map(([k, v]) => chip(k, Math.abs(v), v < 0 ? '−' : sign)).join('')}</span>` : ''; };
     const working = m.owned.filter(o => o.family !== 'gateway');
     const gates = m.owned.filter(o => o.family === 'gateway');
     const output = {};
-    for (const o of working) for (const [k, v] of Object.entries(o.deposit_output || {})) output[k] = (output[k] || 0) + v;
+    for (const o of working) for (const [k, v] of Object.entries(o.deposit_output || {}).concat(Object.entries(o.stored || {}))) output[k] = (output[k] || 0) + v;
     const out = ['<div class="mg">'];
     const sb = Object.values(m.station_bonus || {});
     out.push(`<div class="vh"><h1>MEGASTRUCTURES</h1><span class="vs">YOUR WONDERS · ${esc(st.report.header.date)}</span><span class="vr"></span>
       <div class="tots">
         <div class="ro key"><b>${working.length}</b><span>Built</span></div>
-        ${Object.keys(output).length ? `<div class="ro" title="What your megastructures add to your income each month${sb.length ? `, including your empire's +${Math.round(sb[0] * 100)}% station bonus` : ''}"><b class="ck big">${chips(output, '+')}</b><span>They add a month</span></div>` : ''}
+        ${Object.keys(output).length ? `<div class="ro" title="What your megastructures add to your income each month${sb.length ? `, including your empire's +${Math.round(sb[0] * 100)}% station bonus` : ''}${working.some(o => Object.keys(o.stored || {}).length) ? '. What goes into your waystations is worked out from the rules' : ''}"><b class="ck big">${chips(output, '+')}</b><span>They add a month</span></div>` : ''}
         ${Object.keys(m.recorded_upkeep || {}).length ? `<div class="ro" title="Recorded in the save's budget"><b class="ck big">${chips(Object.fromEntries(Object.entries(m.recorded_upkeep).map(([k, v]) => [k, -v])))}</b><span>Upkeep a month</span></div>` : ''}
       </div></div>`);
 
@@ -204,7 +205,7 @@
     const card = o => {
       const v = o.value || {}, mx = v.multiple, upg = o.upgrade;
       const f = upg && upg.progress != null && upg.days ? Math.min(1, upg.progress / upg.days) : null;
-      const gives = Object.assign({}, o.deposit_output || {}); for (const [k, x] of Object.entries(o.produces || {})) gives[k] = (gives[k] || 0) + x;
+      const gives = Object.assign({}, o.deposit_output || {}); for (const [k, x] of Object.entries(o.produces || {}).concat(Object.entries(o.stored || {}))) gives[k] = (gives[k] || 0) + x;
       const nextLine = upg
         ? `<span class="mn"><b>UPGRADING</b> ${esc(upg.to.name)} ${f != null ? `${H.bar(f)}<small>${Math.round(f * 100)}% · done ~${esc(dateAfter(st, upg.days - upg.progress) || '–')}${upg.halted ? ' · HALTED' : ''}</small>` : ''}</span>`
         : o.next ? `<span class="mn"><b>NEXT</b>${Object.keys(v.next_gain || {}).length ? `${chips(v.next_gain, '+')}<small>for</small>` : ''}${costChips(st, o.next.cost)}${v.next_payback_months != null ? `<small>· pays back in</small><b class="pb">${payTime(v.next_payback_months)}</b>` : `<small>· ${spanShort(o.next.days)}</small>`}</span>` : '';
@@ -212,15 +213,16 @@
         <span class="mrk">${String(v.rank || 0).padStart(2, '0')}</span>
         ${H.img('megastructures', o.kind.key, 'mgi') || '<span class="mgi none">◎</span>'}
         <span class="mnm"><b>${esc(o.kind.name)}</b><small>${esc(o.location || o.system || '–')}${o.mode ? ` · ${esc(o.mode.replace(/^Process:\s*/, ''))}` : ''}</small>${o.stages ? `<span class="stp" title="Stage ${o.stage} of ${o.stages}">${H.cells(o.stage, o.stages)}</span>` : ''}</span>
-        <span class="mflow">${Object.keys(gives).length ? `<span class="mg-in">${chips(gives, '+')}</span>` : '<span class="faint">no output</span>'}<span class="arr">for</span><span class="mg-out">${Object.keys(o.upkeep || {}).length ? chips(Object.fromEntries(Object.entries(o.upkeep).map(([k, x]) => [k, -x]))) : '<span class="faint">no upkeep</span>'}</span></span>
+        <span class="mflow">${Object.keys(gives).length ? `<span class="mg-in">${chips(gives, '+')}${Object.keys(o.stored || {}).length ? '<small class="est">est.</small>' : ''}</span>` : '<span class="faint">no output</span>'}<span class="arr">for</span><span class="mg-out">${Object.keys(o.upkeep || {}).length ? chips(Object.fromEntries(Object.entries(o.upkeep).map(([k, x]) => [k, -x]))) : '<span class="faint">no upkeep</span>'}</span></span>
         <span class="mval"><span class="stamp mini ${VCLS[v.cls] || ''}">${esc(up(v.verdict || ''))}</span>${mx != null ? `<b title="Output worth ${A.num(v.output_value, 0)} trade a month at today's market prices, upkeep ${A.num(v.upkeep_value, 0)}">${ret(mx)}</b>` : ''}</span>
         <span class="mwy">${esc(TT.durWords(v.why || ''))}${nextLine ? `<span class="nx">${nextLine}</span>` : ''}</span>
       </summary>
       <div class="mgd">
         ${ladderTable(st, o.ladder, o.family_name, o.stage, chips)}
         <div class="mfx">
-          ${o.bodies != null ? `<span class="fx" title="Bodies in its system with a furnace deposit, and how many have a mining station"><b>${o.stations}/${o.bodies}</b><small>bodies mined</small></span>` : ''}
-          ${Object.keys(o.idle_gain || {}).length ? `<span class="fx hot" title="Mining stations on the bodies without one would add this a month">${chips(o.idle_gain, '+')}<small>with stations on the rest</small></span>` : ''}
+          ${o.bodies != null ? `<span class="fx" title="Bodies in its system with a furnace deposit, and how many ${nomad ? 'your waystation or the furnace itself collects from' : 'have a mining station'}"><b>${o.stations}/${o.bodies}</b><small>bodies ${nomad ? 'collected' : 'mined'}</small></span>` : ''}
+          ${Object.keys(o.stored || {}).length ? `<span class="fx" title="By the game's rules, before the 25% a waystation loses in another empire's system without a Wayline Pact. It counts once a ship collects it.">${chips(o.stored, '+')}<small>into your waystation, est.</small></span>` : ''}
+          ${Object.keys(o.idle_gain || {}).length ? `<span class="fx hot" title="${nomad ? 'What a waystation there would collect a month with the right module' : 'Mining stations on the bodies without one would add this a month'}">${chips(o.idle_gain, '+')}<small>${nomad ? 'with the right module there, est.' : 'with stations on the rest'}</small></span>` : ''}
           ${(o.shares || []).map(([k, p]) => `<span class="fx">${resIcon(k, 'ico s')}<b>${A.num(p, p < 10 ? 1 : 0)}%</b><small>of your ${esc((names[k] || readable(k)).toLowerCase())} income</small></span>`).join('')}
           ${o.effects.map(e => `<span class="fx"><b>${effVal(e)}</b><small>${esc(e.name)}</small></span>`).join('')}
           ${workNote([...(v.reasons || []), o.deposit_note])}
@@ -236,12 +238,12 @@
     // ---- where it could go: yours, your neighbours' and the rest of the galaxy
     function placesBlock(st, c, chips) {
       const p = c.places, valued = ['dyson_swarm', 'orbital_arc_furnace'].includes(c.key);
-      const zones = [['yours', 'YOUR SPACE'], ['neighbours', 'NEIGHBOURS'], ['galaxy', 'REST OF GALAXY']];
+      const zones = [['yours', nomad ? 'YOUR WAYLINES' : 'YOUR SPACE'], ['neighbours', 'NEIGHBOURS'], ['galaxy', 'REST OF GALAXY']];
       const first = zones.find(([k]) => p[k].total) || zones[0];
       const siteRow = (s, k) => valued
         ? `<details class="ps"><summary>
             <span class="pn2"><b>${esc(s.system)}</b><small>${esc(s.body && s.body !== s.system ? s.body : '')}${s.owner ? `${s.body && s.body !== s.system ? ' · ' : ''}${esc(s.owner)}` : k === 'galaxy' ? ' · unclaimed' : ''}</small></span>
-            <span class="pb2">${s.bodies != null ? `<small>${k === 'yours' ? `${s.stations}/` : ''}${s.bodies} bodies</small>` : ''}</span>
+            <span class="pb2">${s.bodies != null ? `<small>${k === 'yours' && !nomad ? `${s.stations}/` : ''}${s.bodies} bodies</small>` : ''}</span>
             ${spark(s.ladder)}
             <span>${chips((s.ladder[s.ladder.length - 1] || {}).makes, '+')}</span>
             <span class="pv"><b>${s.full_value != null ? worth(s.full_value) : '–'}</b></span>
@@ -253,7 +255,7 @@
         ${zones.map(([k]) => `<div class="pzp${valued ? ' val' : ''}" data-pzp="${k}"${k === first[0] ? '' : ' hidden'}>
           ${valued && p[k].sites.length ? '<div class="psh"><span>SYSTEM</span><span></span><span>BY STAGE</span><span>FULLY BUILT, A MONTH</span><span>WORTH</span><span>PAYS BACK</span></div>' : ''}
           ${p[k].sites.map(s => siteRow(s, k)).join('') || '<div class="empty">None</div>'}
-          ${p[k].total > p[k].sites.length ? `<div class="note">The best ${p[k].sites.length} of ${p[k].total}${k === 'yours' ? '' : ': you would need to take the system first'}.</div>` : k !== 'yours' && p[k].total ? '<div class="note">You would need to take the system first.</div>' : ''}
+          ${p[k].total > p[k].sites.length ? `<div class="note">The best ${p[k].sites.length} of ${p[k].total}${k === 'yours' ? '' : nomad ? ': you would need a waystation there, joined to a Wayport' : ': you would need to take the system first'}.</div>` : k !== 'yours' && p[k].total ? `<div class="note">You would need ${nomad ? 'a waystation there, joined to a Wayport' : 'to take the system first'}.</div>` : ''}
         </div>`).join('')}
       </div>`;
     }
@@ -277,7 +279,7 @@
         : c.effects.length ? `<small>${esc(c.effects.slice(0, 2).map(e => effVal(e) + ' ' + e.name).join(' · '))}</small>` : '';
       return `<details class="mgc ${lock ? 'off' : ''}"><summary>
         <span class="vd">${c.rank ? `<span class="crk">${String(c.rank).padStart(2, '0')}</span>` : `<span class="lck">${H.g('warning')}</span>`}</span>
-        <span class="nm">${H.img('megastructures', c.icon_key, 'mgi s') || ''}<span><b>${esc(c.name)}</b>${lock ? `<em class="need">${esc(lock.replace(/^Needs /, 'NEEDS ').replace(/^No site in your systems$/, 'NO SITE IN YOUR SYSTEMS').replace(/^At your cap/, 'AT YOUR CAP'))}</em>` : ''}<small><span class="stamp mini ${lock ? '' : vcls(c.verdict)}">${esc(up(c.verdict))}</span>${esc(TT.durWords(c.why || ''))}</small></span></span>
+        <span class="nm">${H.img('megastructures', c.icon_key, 'mgi s') || ''}<span><b>${esc(c.name)}</b>${lock ? `<em class="need">${esc(lock.replace(/^Needs /, 'NEEDS ').replace(/^No site (in your systems|on your waylines)$/, x => x.toUpperCase()).replace(/^At your cap/, 'AT YOUR CAP'))}</em>` : ''}<small><span class="stamp mini ${lock ? '' : vcls(c.verdict)}">${esc(up(c.verdict))}</span>${esc(TT.durWords(c.why || ''))}</small></span></span>
         <span class="cs">${costChips(st, c.cost)}${c.alloy_months != null ? `<small>${TT.timeShort(Math.max(1, Math.round(c.alloy_months)))} of your alloys</small>` : ''}</span>
         <span class="tm"><b>${spanShort(c.days)}</b><small>done ~${esc((dateAfter(st, c.days) || '').slice(0, 4))}</small></span>
         <span class="gv">${makes}</span>

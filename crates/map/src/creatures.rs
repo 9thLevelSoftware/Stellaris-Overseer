@@ -581,13 +581,14 @@ pub fn creatures(cx: &Ctx) -> Creatures {
                 "nocontact".into()
             }
         },
-        nomadic: nomadic(|t| snap.research.researched.iter().any(|x| x.tech == t)).unwrap_or_else(
-            || {
-                h.origin
-                    .as_ref()
-                    .is_some_and(|o| NOMAD_ORIGINS.contains(&o.key.as_str()))
-            },
-        ),
+        nomadic: nomadic(snap.empire.nomadic, |t| {
+            snap.research.researched.iter().any(|x| x.tech == t)
+        })
+        .unwrap_or_else(|| {
+            h.origin
+                .as_ref()
+                .is_some_and(|o| NOMAD_ORIGINS.contains(&o.key.as_str()))
+        }),
         founder_class: gp.founder_class.clone(),
         menace: gp.menace.clone(),
         fc: gp

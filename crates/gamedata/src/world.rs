@@ -35,6 +35,10 @@ pub struct WorldDefs {
     /// fields of each mode (Arc Furnace smelting processes change energy upkeep).
     #[serde(default)]
     pub overclocks: BTreeMap<String, Vec<(String, f64)>>,
+    /// `common/starbase_modules`: what a nomad's waystation module collects from the deposits
+    /// in its system (`collected_system_resources`): resource → what it takes.
+    #[serde(default)]
+    pub station_collects: BTreeMap<String, BTreeMap<String, Cond>>,
     /// `*_limit_add` modifiers of civics and origins (megastructure caps).
     #[serde(default)]
     pub civic_limits: BTreeMap<String, Vec<(String, f64)>>,
@@ -426,6 +430,17 @@ impl WorldDefs {
                         w.market_value.insert(key.to_string(), p / a);
                     }
                 }
+            }
+        }
+        for (_, doc) in load_dir(&common.join("starbase_modules"), warnings) {
+            for (key, b) in definitions(&doc) {
+                let Some(c) = b.block("collected_system_resources") else {
+                    continue;
+                };
+                let takes = (c.fields.iter())
+                    .filter_map(|f| Some((f.key.clone(), Cond::from_block(f.value.as_block()?))))
+                    .collect();
+                w.station_collects.insert(key.to_string(), takes);
             }
         }
         for (_, doc) in load_dir(&common.join("megastructure_overclock_types"), warnings) {

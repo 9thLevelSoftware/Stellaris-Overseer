@@ -24,6 +24,7 @@ What Stellaris Overseer can do, what is being worked towards, and what nobody ha
 | ✅ | **Fallen empires.** What each one is like, what never to do, and when it can wake. | 1.5 |
 | ✅ | **Science.** Every dig, anomaly, rift and project: what it pays, what's a trap, and a plan for your scientists. | 1.5 |
 | ✅ | **Linux.** Its own download, which finds the game and your saves and updates itself. | 1.6 |
+| ✅ | **Nomads.** Your arkships and waystations, what waits to be collected, and only the advice that fits an empire without borders. | 1.6 |
 
 ## 🔭 On the horizon
 

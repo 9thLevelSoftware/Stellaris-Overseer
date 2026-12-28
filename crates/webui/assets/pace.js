@@ -269,10 +269,13 @@
     L.al = {lv: alloys.net < 0 ? 'short' : cover == null ? 'ok' : cover >= 0.5 ? 'ok' : cover >= 0.25 ? 'tight' : 'short', cover,
       why: navy ? `Rebuilding every warship you have costs ${num(navy)} alloys${rc ? ` and ${num(rc)} rare crystals` : ''} (each design's sections and parts, with your ship cost discounts). You have ${num(alloys.stockpile)} stored and make ${sgn(alloys.net)} a month. If alloys run out, pops work less and ships and starbases cost more energy, and from the second stage your ships lose a third of their armor and fire rate.`
         : 'You have no warships to lose.'};
+    // nomads can't claim systems, so influence isn't a cost of their wars
+    const nomad = st.report.header.nomadic;
     const nNow = claim > 0 ? Math.floor(infl.stockpile / claim) : 0, nWar = claimWar > 0 ? Math.floor(infl.stockpile / claimWar) : 0;
     const srcs = (cl.sources || []).filter(x => x[1]);
     L.cl = {lv: nNow >= 2 ? 'ok' : nNow >= 1 ? 'tight' : 'short',
       why: `A claim on a system next to your border costs ${num(claim)} influence now${srcs.length ? ` (${srcs.map(x => `${x[0]} ${Math.round(x[1] * 100)}%`).join(', ')})` : ''} and ${num(claimWar)} while you are the attacker in a war. An upgraded starbase in it adds ${num(cl.starbase)}, each colony ${num(cl.colony)}, each further jump ${num(cl.jump)}. You make ${sgn(infl.net)} influence a month.`};
+    if (nomad) delete L.cl;
     L.nv = {lv: free >= cruiser ? 'ok' : free >= corvette ? 'tight' : 'short',
       note: free >= cruiser ? `room for ${Math.floor(free / cruiser)} cruiser${Math.floor(free / cruiser) === 1 ? '' : 's'}` : free >= corvette ? 'no room for a cruiser' : 'full: new ships raise warship upkeep',
       why: `A corvette takes ${num(corvette)}, a cruiser ${num(cruiser)}. Replacing losses is fine; building past your capacity raises the upkeep of every warship you own.`};
@@ -299,6 +302,7 @@
       {k: 'al', icon: 'alloys', name: 'Alloys', now: w.alloys.net, war: w.alloys.net, stock: w.alloys.stockpile,
         note: !w.navy ? 'no warships to lose' : w.L.al.cover < 1 ? `stored alloys rebuild ${Math.round(w.L.al.cover * 100)}% of your navy` : `stored alloys rebuild your navy ${w.L.al.cover.toFixed(1)} times`},
       {k: 'cl', icon: 'influence', name: 'Influence', now: w.infl.net, war: w.infl.net, stock: w.infl.stockpile, note: `pays for ${w.nNow} claim${w.nNow === 1 ? '' : 's'} now, ${w.nWar} in a war you start`}];
+    if (!w.L.cl) rows.pop();
     if (w.L.hf) rows.push({k: 'hf', icon: 'consumer_goods', name: 'Consumer goods', now: w.cg.net, war: w.cg.net, stock: w.cg.stockpile, note: 'when they run out, happiness and research drop'});
     rows.forEach(r => { r.lv = w.L[r.k].lv; r.run = r.war >= 0 ? null : r.stock / -r.war; r.d = r.war - r.now; });
     return rows;

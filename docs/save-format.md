@@ -401,6 +401,7 @@ Key = ColonyId (from `country.owned_planets`).
 | Field | Meaning |
 |-------|---------|
 | `carrier.reference` (when `type=planet`) | **PlanetId** of the planet this colony is on. |
+| `carrier.reference` (when `type=ship`) | **ShipId** of the arkship this colony is on: a nomad's. See [Nomads](#nomads). |
 | `pop_groups` | PopGroupIds living here. |
 | `pop_jobs` | PopJobIds (job slots) on this colony. |
 | `districts` | DistrictIds. |
@@ -710,6 +711,34 @@ starbase.`station` → ship.`fleet` → that FleetId is in the player's
 `galactic_object.<id>.starbases`. Defense platforms are the player's fleets
 with `ship_class=shipclass_military_station` in the same system.
 
+## Nomads
+
+Nomads (the Nomads DLC) own no systems and settle no planets. Read from a 4.5.4
+save with two AI nomads in it; no 4.6 save with a nomad has been checked yet.
+
+| Path | Meaning |
+|------|---------|
+| `country.<id>.is_nomadic` | `yes` for a nomad, missing for everybody else. |
+| `colony.<id>.carrier` | `{ type=ship reference=<ShipId> }`: the colony lives on that arkship, so it has no PlanetId. |
+| `ships.<id>.name` / `.planet_class` / `.planet_size` / `.build_queue` | The arkship's own name, `pc_ark`, its size, and the colony's build queue: what `planets.planet.<id>` holds for a settled colony. |
+| `ships.<id>.coordinate.origin` | SystemId the arkship is in. It moves, and is in no system's `starbases` list. |
+| `starbase_mgr.starbases.<id>.level` | `starbase_level_civilian_arkship_*` for an arkship's own starbase, `starbase_level_waystation_*` for a waystation. |
+| `ships.<station>.resources` | What a waystation has collected and holds, by resource (`station` is the starbase's ShipId). An arkship or logistic ship has to pick it up. No budget line counts it, before or after. |
+| `starbase_mgr.starbases.<id>.variables.waystation_collection_fill` | How full it is, 0 to 1, as the game last noted it. At 1 whatever is full stops piling up. |
+| `waystation_networks.<id>.waystations` | StarbaseIds joined into one wayline. A megastructure nomads can build needs a waystation joined to one of level 2 or more (a Wayport). |
+
+A waystation's modules decide what it collects
+(`common/starbase_modules`, `collected_system_resources`), from every
+deposit in the system, whoever else has a mining station on it. In another
+empire's system it loses 25% without a Wayline Pact.
+
+Nomads ignore closed borders, unless they were expelled:
+`country.<id>.flags.expelled_from_<CountryId>` (the flag the game's scripts set;
+not seen in a save yet). They may dig and enter rifts in
+unowned systems, and in an empire's with a research agreement
+(`can_excavate_outside_borders` and `can_explore_rifts_outside_borders` in
+`common/game_rules`).
+
 ## megastructures.&lt;MegastructureId&gt;
 
 ```
@@ -772,7 +801,9 @@ found through its starbase: `starbases` → `starbase_mgr.starbases.<id>.station
 `fleets_manager.owned_fleets` holds that fleet. A system with no starbase is
 unclaimed. A system can hold two: enclaves, voidworms and the Caravaneers can
 have a station (a `level` with `enclave`, `voidworm` or `caravaneer` in it) in an
-empire's system. The empire's own starbase decides then.
+empire's system. The empire's own starbase decides then. Nomads never own a
+system: their waystations (`starbase_level_waystation_*`) stand in the list of
+whoever's system they are in, sometimes alone, and don't count.
 
 ### Planets inside the borders
 
@@ -1340,8 +1371,9 @@ The Military page's war chest sets what you make today against a war:
 
 Ethics' `triggered_country_modifier` blocks gated on `is_nomadic = no`
 count too: Fanatic Militarist's claim discount, Xenophobe's starbase
-influence discount. The save has no field for `is_nomadic`, but the techs
-tell: every settled empire starts with `tech_starbase_1` and every nomadic
+influence discount. `country.<id>.is_nomadic=yes` marks a nomad (it is left out
+for everybody else). Where only another empire's techs are at hand, they tell
+too: every settled empire starts with `tech_starbase_1` and every nomadic
 one with `tech_waystation_1` (their `starting_potential`), and a nomadic
 empire that settles is given the starbase tech
 (`common/scripted_effects/nomads_effects.txt`). The country `type` doesn't

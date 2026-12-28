@@ -71,6 +71,9 @@ pub struct Header {
     pub government: Option<Named>,
     pub authority: Option<Named>,
     pub founder_species: Option<String>,
+    /// A nomad: its colonies are arkships, and it owns no systems.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub nomadic: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -146,6 +149,32 @@ pub struct EconomySection {
     pub policies: Option<Vec<PolicyRow>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub edicts: Option<Vec<EdictRow>>,
+    /// Nomads: what waits in their waystations.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waystations: Option<WaystationStock>,
+}
+
+/// What a nomad's waystations have collected and hold until an arkship or a logistic ship
+/// picks it up. The save's monthly income leaves it out, as the game's own does.
+#[derive(Debug, Clone, Serialize)]
+pub struct WaystationStock {
+    pub count: usize,
+    /// Those that are full of something: it stops piling up until a ship collects it.
+    pub full: usize,
+    pub total: ResourceMap,
+    /// Fullest first.
+    pub stations: Vec<WaystationRow>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct WaystationRow {
+    /// The starbase, as in `StarbaseRow::id`.
+    pub id: u64,
+    pub system: Option<String>,
+    pub level: Option<Named>,
+    pub stock: ResourceMap,
+    /// 0 to 1, as the game last noted it (once a month).
+    pub fill: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -433,6 +462,9 @@ pub struct StarbaseRow {
     pub defense_platform_power: f64,
     pub construction: Vec<ConstructionRow>,
     pub is_outpost: bool,
+    /// `ark` or `way` for a nomad's arkship or waystation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nomad: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -441,6 +473,41 @@ pub struct StarbasesSection {
     /// Outpost systems when outposts are summarised instead of listed.
     pub outpost_systems: Vec<String>,
     pub outpost_count: usize,
+}
+
+fn waystation_stock(snap: &Snapshot, n: &Names) -> Option<WaystationStock> {
+    let mut stations: Vec<&stellaris_save::model::Starbase> = (snap.starbases.iter())
+        .filter(|s| s.level.as_deref().is_some_and(|l| l.contains("waystation")))
+        .collect();
+    if stations.is_empty() {
+        return None;
+    }
+    let held = |s: &stellaris_save::model::Starbase| s.stock.values().sum::<f64>();
+    stations.sort_by(|a, b| {
+        (b.fill.unwrap_or(0.0).total_cmp(&a.fill.unwrap_or(0.0)))
+            .then(held(b).total_cmp(&held(a)))
+            .then(a.id.0.cmp(&b.id.0))
+    });
+    let mut total = ResourceMap::new();
+    for (k, v) in stations.iter().flat_map(|s| s.stock.iter()) {
+        *total.entry(k.clone()).or_insert(0.0) += v;
+    }
+    Some(WaystationStock {
+        count: stations.len(),
+        full: (stations.iter())
+            .filter(|s| s.fill.is_some_and(|f| f >= 1.0))
+            .count(),
+        total,
+        stations: (stations.iter())
+            .map(|s| WaystationRow {
+                id: s.id.0,
+                system: s.system.as_ref().map(|x| n.template(&x.name)),
+                level: s.level.as_deref().map(|l| n.starbase_level(l)),
+                stock: s.stock.clone(),
+                fill: s.fill,
+            })
+            .collect(),
+    })
 }
 
 /// Name lookups against the game's localisation.
@@ -635,6 +702,7 @@ pub fn build(snap: &Snapshot, game: &GameData, cfg: &ExportConfig) -> Report {
         origin: snap.empire.origin.as_deref().map(|e| n.key(e)),
         government: snap.empire.government.as_deref().map(|e| n.key(e)),
         authority: snap.empire.authority.as_deref().map(|e| n.key(e)),
+        nomadic: snap.empire.nomadic,
         founder_species: snap
             .empire
             .founder_species
@@ -839,6 +907,7 @@ pub fn build(snap: &Snapshot, game: &GameData, cfg: &ExportConfig) -> Report {
                     })
                     .collect()
             }),
+            waystations: waystation_stock(snap, &n),
             edicts: cfg.economy.show_policies_and_edicts.then(|| {
                 snap.edicts
                     .iter()
@@ -1225,6 +1294,11 @@ pub fn build(snap: &Snapshot, game: &GameData, cfg: &ExportConfig) -> Report {
                     .map(|c| construction_row(&n, c))
                     .collect(),
                 is_outpost,
+                nomad: match s.level.as_deref().unwrap_or_default() {
+                    l if l.contains("arkship") => Some("ark"),
+                    l if l.contains("waystation") => Some("way"),
+                    _ => None,
+                },
             });
         }
         let outpost_count = snap
@@ -1253,9 +1327,8 @@ pub fn build(snap: &Snapshot, game: &GameData, cfg: &ExportConfig) -> Report {
         } else {
             None
         },
-        colonization: cfg
-            .sections
-            .colonization
+        // nomads don't settle planets
+        colonization: (cfg.sections.colonization && !snap.empire.nomadic)
             .then(|| crate::world::colonization(snap, game)),
         megastructures: cfg
             .sections

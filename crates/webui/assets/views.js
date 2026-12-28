@@ -80,7 +80,7 @@
         <div class="ro"><b>${H.sh(e.empire_size)}</b><span>Empire size</span></div>
         <div class="ro"><b>${H.n(e.colonies)}</b><span>Colonies</span></div>
         <div class="ro"><b>${H.sh(e.total_pops != null ? e.total_pops : e.pops_sum_of_planets)}</b><span>Pops</span></div>
-        <div class="ro"><b>${r.starbases ? H.n(r.starbases.outpost_count) : H.na()}</b><span>Outposts</span></div>
+        ${outTile(r)}
         <div class="ro w"${nvTile(e)}><b>${cap(nvC, nvM)}</b><span>Naval capacity${e.naval ? ' ▸' : ''}</span>${nvM ? H.bar(nvC / nvM, nvC > nvM ? 'hot' : '') : ''}</div>
         <div class="ro w"><b>${cap(sbC, sbM)}</b><span>Starbase capacity</span>${sbM ? H.bar(sbC / sbM, sbC > sbM ? 'hot' : '') : ''}</div>
       </div>
@@ -135,7 +135,27 @@
     return `<div class="ra" data-act="tech:${esc(t.key)}" tabindex="0" role="button" title="Open in the tech tree">${head}${H.ti(tt, 44)}<div><div class="tname">${esc(t.name)}</div><div class="pt" title="${esc(TT.costWhy(tt || t))}">${esc(TT.progressText(tt || t, rn))} · tier ${t.tier}</div></div></div>`;
   }
 
+  // outposts, or a nomad's waystations: they own no systems, so they have no outposts
+  const outTile = r => {
+    const w = r.economy && r.economy.waystations;
+    return r.header.nomadic ? `<div class="ro"${w ? ` title="${w.full} of them full of something"` : ''}><b>${w ? w.count : 0}</b><span>Waystations</span></div>`
+      : `<div class="ro"><b>${r.starbases ? H.n(r.starbases.outpost_count) : H.na()}</b><span>Outposts</span></div>`;
+  };
+
   // ======================================================================== ECONOMY
+  /* A nomad's waystations keep what they collect until a ship picks it up. The save's monthly
+     figures leave that out, as the game's own do right after loading, so it gets a box of its own. */
+  function waiting(e, k, x) {
+    const w = e.waystations;
+    if (!w) return '';
+    const rows = w.stations.filter(s => (s.stock[k] || 0) >= 0.5).sort((a, b) => b.stock[k] - a.stock[k]), tot = w.total[k] || 0;
+    const m = Math.max(1e-9, ...rows.map(s => s.stock[k]));
+    return `<section class="box way">${H.ttl('Waiting at your waystations', `<span title="${rows.length} of your ${w.count} waystations hold some">${A.short(tot)}</span>`)}
+      ${rows.length ? `<div class="bars">${rows.slice(0, 8).map(s => `<div class="row" title="${esc(s.system || '')}: ${A.num(s.stock[k], 0)} waiting"><span class="nm">${esc(s.system || '–')}</span>${H.bar(s.stock[k] / m)}<span class="v b1">${A.short(s.stock[k])}</span></div>`).join('')}${rows.length > 8 ? `<details class="cgrp" style="border:0"><summary><b>${rows.length - 8} MORE</b><span>${A.short(rows.slice(8).reduce((s, r) => s + r.stock[k], 0))}</span></summary>${rows.slice(8).map(s => `<div class="row"><span class="nm">${esc(s.system || '–')}</span>${H.bar(s.stock[k] / m)}<span class="v b1">${A.short(s.stock[k])}</span></div>`).join('')}</details>` : ''}</div>`
+        : `<div class="empty">No ${esc((x.name || 'of this').toLowerCase())} waiting</div>`}
+      <div class="note">An arkship or logistic ship has to collect it. The save's monthly figures leave it out, as the game does right after loading.${w.full ? ` ${w.full === w.count ? 'All' : w.full} of your waystations ${w.full === 1 ? 'is' : 'are'} full of something, which stops piling up.` : ''}</div>
+    </section>`;
+  }
   const GROUPS = [['BASIC', k => !RESEARCH.includes(k) && ['energy', 'minerals', 'food', 'consumer_goods', 'alloys', 'influence', 'unity', 'trade'].includes(k)], ['RESEARCH', k => RESEARCH.includes(k)], ['STRATEGIC', () => true]];
   function economy(el, st) {
     const e = st.report.economy;
@@ -181,7 +201,7 @@
     const inc = src(e.income_sources), exp = src(e.expense_sources);
     out.push('<div class="c2">');
     out.push(`<section class="box src">${H.ttl('Where it comes from', `█ ${inc.length}`)}${noBudget || barList(inc, '█', 'No income')}</section>`);
-    out.push(megaFlow(st, k, x), '</div>');
+    out.push(waiting(e, k, x), megaFlow(st, k, x), '</div>');
     out.push('<div class="c3">');
     out.push(`<section class="box snk">${H.ttl('Where it goes', `▓ ${exp.length}`)}${noBudget || barList(exp, '▓', 'No expenses')}</section>`);
     const [edBox, empBox] = edicts(e, st.report);
@@ -207,13 +227,16 @@
       const g = (o.deposit_output || {})[k] || 0, u = (o.upkeep || {})[k] || 0;
       if (g) rows.push({o, v: g});
       if (u) rows.push({o, v: -u});
+      // a nomad's furnace: what the waystation there stores isn't in the month's income
+      const s = (o.stored || {})[k] || 0;
+      if (s) rows.push({o, v: s, stored: true});
     }
     rows.sort((a, b) => b.v - a.v);
     const mining = ((e.income_sources || []).find(s => s.key === 'orbital_mining_deposits') || {amounts: {}}).amounts[k];
-    const gsum = rows.filter(r => r.v > 0).reduce((s, r) => s + r.v, 0), usum = -rows.filter(r => r.v < 0).reduce((s, r) => s + r.v, 0);
+    const gsum = rows.filter(r => r.v > 0 && !r.stored).reduce((s, r) => s + r.v, 0), usum = -rows.filter(r => r.v < 0).reduce((s, r) => s + r.v, 0);
     const mx = Math.max(1e-9, ...rows.map(r => Math.abs(r.v)));
     return `<section class="box meg">${H.ttl('Megastructures', '<a data-act="view:megastructures" href="#megastructures">ALL ▸</a>')}
-      ${rows.length ? `<div class="bars mgf">${rows.map(r => `<div class="row" title="${esc(named(r.o.kind))}: ${r.v > 0 ? '+' + A.num(r.v, 1) + ' a month through its deposits' : A.num(-r.v, 1) + ' upkeep a month'}"><span class="nm">${esc(named(r.o.kind))}<small>${esc(r.o.system || '')}</small></span>${H.bar(Math.abs(r.v) / mx, '', r.v > 0 ? '█' : '▓')}<span class="v b1">${r.v > 0 ? '+' : '−'}${A.short(Math.abs(r.v))}</span></div>`).join('')}</div>
+      ${rows.length ? `<div class="bars mgf">${rows.map(r => `<div class="row" title="${esc(named(r.o.kind))}: ${r.stored ? 'about ' + A.num(r.v, 1) + " a month into the waystation there, by the game's rules" : r.v > 0 ? '+' + A.num(r.v, 1) + ' a month through its deposits' : A.num(-r.v, 1) + ' upkeep a month'}"><span class="nm">${esc(named(r.o.kind))}<small>${esc(r.o.system || '')}${r.stored ? ' · into your waystation, est.' : ''}</small></span>${H.bar(Math.abs(r.v) / mx, '', r.v > 0 ? '█' : '▓')}<span class="v b1">${r.v > 0 ? '+' : '−'}${A.short(Math.abs(r.v))}</span></div>`).join('')}</div>
         ${gsum ? `<div class="note">+${A.short(gsum)}${mining ? ` of the ${A.short(mining)} under Mining Deposits` : ''} comes from your megastructures: the game books their output there.</div>` : ''}
         ${usum ? `<div class="note">Their upkeep, ${A.short(usum)} a month, is under Megastructures in Where it goes.</div>` : ''}`
       : `<div class="empty">Your megastructures make and cost no ${esc(x.name || 'of this')}</div>`}
@@ -233,7 +256,7 @@
       <div class="ro"><b>${H.sh(e.empire_size)}</b><span>Empire size</span></div>
       <div class="ro"><b>${H.n(e.colonies)}</b><span>Colonies</span></div>
       <div class="ro"><b>${H.sh(e.total_pops != null ? e.total_pops : e.pops_sum_of_planets)}</b><span>Pops</span></div>
-      <div class="ro"><b>${r.starbases ? H.n(r.starbases.outpost_count) : H.na()}</b><span>Outposts</span></div>
+      ${outTile(r)}
       <div class="ro"${nvTile(e)}><b>${cap(e.naval_capacity_used, e.naval_capacity_max)}</b><span>Naval cap.${e.naval ? ' ▸' : ''}</span></div>
       <div class="ro"><b>${cap(e.starbase_capacity_used, e.starbase_capacity_max)}</b><span>Starbase cap.</span></div>
     </div>${os.length ? `<div class="sub">ORBITAL STATIONS</div><div class="cnt">${os.map(o => `<div class="row"><span class="nm" style="color:var(--t2)">${esc(o.name)}</span>${H.bar(o.count / om)}<span class="v b1">${A.num(o.count, 0)}</span></div>`).join('')}</div>` : ''}</section>`;
@@ -276,7 +299,7 @@
     const c = st.report.colonization, n = c ? c.best.length : 0;
     return `<div class="seg ptabs" role="tablist" aria-label="Planets page">
       <button role="tab" data-pt="colonies" class="${S.ptab === 'colonies' ? 'on' : ''}" aria-selected="${S.ptab === 'colonies'}">YOUR COLONIES <b>${(st.report.planets || []).length}</b></button>
-      <button role="tab" data-pt="new" class="${S.ptab === 'new' ? 'on' : ''}" aria-selected="${S.ptab === 'new'}" title="Planets inside your borders you can settle or terraform">NEW WORLDS <b>${n}</b></button>
+      ${st.report.header.nomadic ? '' : `<button role="tab" data-pt="new" class="${S.ptab === 'new' ? 'on' : ''}" aria-selected="${S.ptab === 'new'}" title="Planets inside your borders you can settle or terraform">NEW WORLDS <b>${n}</b></button>`}
       ${hasPeople(st) ? `<button role="tab" data-pt="people" class="${S.ptab === 'people' ? 'on' : ''}" aria-selected="${S.ptab === 'people'}" title="Your factions: what is costing you approval and unity, and how to push your ethics">PEOPLE <b>${A.short(st.report.people.pops || 0)}</b></button>` : ''}</div>`;
   }
   function wirePtabs(el) {
@@ -285,7 +308,8 @@
   }
   function planets(el, st) {
     // a save without pop data, a gestalt empire (or an old page script) has no People page
-    if (S.ptab === 'people' && !hasPeople(st)) S.ptab = 'colonies';
+    // nomads can't settle planets, so they have no New worlds page
+    if (S.ptab === 'people' && !hasPeople(st) || S.ptab === 'new' && st.report.header.nomadic) S.ptab = 'colonies';
     if (S.ptab === 'new') { el.innerHTML = `<div class="ptool">${ptabs(st)}</div>${MF.newWorlds(st)}`; wirePtabs(el); return; }
     if (S.ptab === 'people') { el.innerHTML = `<div class="ptool">${ptabs(st)}</div>${MF.people(st)}`; wirePtabs(el); MF.bindPeople(el); return; }
     const pl = sortedPlanets(st);
@@ -422,14 +446,16 @@
     const mil = fl ? [...fl.military].sort((a, b) => (b.power || 0) - (a.power || 0)) : [];
     const ships = mil.reduce((s, f) => s + (f.ship_total || 0), 0);
     const bases = sb ? sb.starbases.filter(s => !s.is_outpost) : [];
+    const nomad = st.report.header.nomadic, arks = bases.filter(s => s.nomad === 'ark'), stock = new Map(((e.waystations || {}).stations || []).map(s => [s.system, s]));
+    if (nomad) bases.sort((a, b) => (a.nomad !== 'ark') - (b.nomad !== 'ark'));
     const nvM = e.naval_capacity_max, nvC = e.naval_capacity_used;
     out.push(rail('Military', `Order of battle · <b>${date}</b>`, `<div class="tots">
       <div class="ro key"><b title="${fl ? A.num(fl.total_military_power, 0) : ''}">${fl ? H.sh(fl.total_military_power) : H.na()}</b><span>Total fleet power</span></div>
       <div class="ro"><b>${mil.length}</b><span>Military fleets</span></div>
       <div class="ro"><b>${ships}</b><span>Warships</span></div>
       <div class="ro"${nvTile(e)}><b>${H.n(nvC)}<small>/ ${nvM == null ? `<span class="na" title="${H.NF}">–</span>` : A.num(nvM, 0)}</small></b><span>Naval capacity${e.naval ? ' ▸' : ''}</span>${nvM ? H.bar(nvC / nvM, nvC > nvM ? 'hot' : '') : ''}</div>
-      <div class="ro"><b>${sb ? bases.length : H.na()}</b><span>Starbases</span></div>
-      <div class="ro"><b>${sb ? H.n(sb.outpost_count) : H.na()}</b><span>Outposts</span></div>
+      ${nomad ? `<div class="ro"><b>${arks.length}</b><span>Arkships</span></div><div class="ro"><b>${bases.length - arks.length}</b><span>Waystations</span></div>` : `<div class="ro"><b>${sb ? bases.length : H.na()}</b><span>Starbases</span></div>
+      <div class="ro"><b>${sb ? H.n(sb.outpost_count) : H.na()}</b><span>Outposts</span></div>`}
     </div>`));
     if (fl) {
       const m = Math.max(...mil.map(f => f.power || 0), 1e-9);
@@ -457,7 +483,7 @@
       if (cl.length) out.push(`<section class="box hul">${H.ttl('Hull composition', `${ships} SHIPS`)}<div class="hd"><span>HULL</span><span></span><span>SHIPS</span><span>FLEETS</span></div><div class="hgrid">${cl.map(c => `<div class="row" title="${c.n} × ${esc(c.name)} in ${c.f} fleet${c.f > 1 ? 's' : ''}"><span class="nm">${esc(c.name)}</span>${pips(c.key, c.n, 16)}<span class="v b1">${c.n}</span><span class="v">${c.f}</span></div>`).join('')}</div></section>`);
       const sta = A.countNamed(fl.stations || []);
       const sm = Math.max(...sta.map(s => s.count), 1);
-      out.push(`<section class="box sta">${H.ttl('Stations', `${sta.reduce((s, x) => s + x.count, 0)}`)}<div class="cnt">${sta.map(s => `<div class="row"><span class="nm">${esc(s.name)}</span>${H.bar(s.count / sm)}<span class="v b1">${A.num(s.count, 0)}</span></div>`).join('') || '<div class="empty">None</div>'}</div></section>`);
+      out.push(`<section class="box sta">${H.ttl('Stations', `${sta.reduce((s, x) => s + x.count, 0)}`)}<div class="cnt">${sta.map(s => `<div class="row"><span class="nm">${esc(nomad && s.key === 'shipclass_starbase' ? 'Arkships and waystations' : s.name)}</span>${H.bar(s.count / sm)}<span class="v b1">${A.num(s.count, 0)}</span></div>`).join('') || '<div class="empty">None</div>'}</div></section>`);
       const groups = new Map();
       for (const f of fl.civilian) { const k = named(f.ship_class); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(f); }
       out.push(`<section class="box civ">${H.ttl('Civilian fleets', `${fl.civilian.length}`)}${fl.civilian.length ? `<div class="hd"><span>SHIP</span><span>LOCATION</span><span>ORDER</span></div>` + [...groups].sort((a, b) => b[1].length - a[1].length).map(([k, fs]) => `<details class="cgrp" open><summary><b>${esc(up(k))}</b><span>×${fs.length}</span></summary>${fs.map(f => `<div class="cf"><span>${esc(f.name)}</span><span${!f.location && f.destination ? ` title="${esc('In transit to ' + f.destination)}"` : ''}>${f.location ? esc(f.location) : f.destination ? '→ ' + esc(f.destination) : H.na()}</span><span title="${esc(f.order || 'idle')}">${esc(f.order || 'idle')}</span></div>`).join('')}</details>`).join('') : '<div class="empty">None</div>'}</section>`);
@@ -465,14 +491,16 @@
     }
     if (sb) {
       const LV = {starbase_level_outpost: 0, starbase_level_starport: 1, starbase_level_starhold: 2, starbase_level_starfortress: 3, starbase_level_citadel: 4};
+      const nomLv = k => { const m = /^starbase_level_(?:waystation|\w+_arkship)_(\d)$/.exec(k || ''); return m ? +m[1] : null; };
+      const held = s => { const w = s.nomad === 'way' && stock.get(s.system), l = w ? Object.entries(w.stock).filter(([, v]) => v >= 0.5).sort((a, b) => b[1] - a[1]) : []; return w ? `<span class="wst${w.fill >= 1 ? ' full' : ''}">${l.map(([k, v]) => `<i title="${A.num(v, 0)} ${esc((st.report.res_names || {})[k] || k)} waiting to be collected">${resIcon(k, 'ico s')}${A.short(v)}</i>`).join('') || '<span class="faint">nothing waiting</span>'}</span>` : ''; };
       const chipsOf = (cat, list) => A.countNamed(list).map(c => { const im = H.img(cat, c.key, ''); return `<i${im ? '' : ' class="tx"'} title="${esc(c.name)}${c.count > 1 ? ' ×' + c.count : ''}">${im}${esc(c.name)}${c.count > 1 ? ` <b>×${c.count}</b>` : ''}</i>`; }).join('');
-      out.push(`<section class="box sbs">${H.ttl('Starbases', `${bases.length} UPGRADED`)}${bases.length ? `<table class="sbt"><colgroup><col style="width:15%"><col style="width:14%"><col style="width:27%"><col style="width:27%"><col style="width:17%"></colgroup>
-        <thead><tr><th>SYSTEM</th><th>LEVEL</th><th>MODULES</th><th>BUILDINGS</th><th>DEFENSE · BUILDING</th></tr></thead><tbody>
-        ${bases.map(s => { const l = LV[s.level && s.level.key]; return `<tr><td class="sys"><b>${esc(s.system)}</b></td>
-          <td><div class="lvl">${l != null ? H.cells(l, 4) : ''}<span>${esc(named(s.level))}</span></div></td>
+      out.push(`<section class="box sbs">${nomad ? H.ttl('Arkships and waystations', `${bases.length}`) : H.ttl('Starbases', `${bases.length} UPGRADED`)}${bases.length ? `<table class="sbt"><colgroup><col style="width:15%"><col style="width:14%"><col style="width:27%"><col style="width:27%"><col style="width:17%"></colgroup>
+        <thead><tr><th>SYSTEM</th><th>LEVEL</th><th>MODULES</th><th>BUILDINGS</th><th>${nomad ? 'WAITING IN IT · BUILDING' : 'DEFENSE · BUILDING'}</th></tr></thead><tbody>
+        ${bases.map(s => { const nl = s.nomad ? nomLv(s.level && s.level.key) : null, l = nl != null ? nl : LV[s.level && s.level.key]; return `<tr><td class="sys"><b>${esc(s.system)}</b></td>
+          <td><div class="lvl">${l != null ? H.cells(l, nl != null ? 3 : 4) : ''}<span>${esc(named(s.level))}</span></div></td>
           <td><div class="mods">${s.modules.length ? chipsOf('starbase_modules', s.modules) : '<span class="faint">none</span>'}</div></td>
           <td><div class="mods">${s.buildings.length ? chipsOf('starbase_buildings', s.buildings) : '<span class="faint">none</span>'}</div></td>
-          <td class="dfn">${s.defense_platforms ? `<b>${s.defense_platforms}</b> platforms · power <b>${A.short(s.defense_platform_power)}</b>` : '<span class="faint">no platforms</span>'}${s.construction && s.construction.length ? `<div class="hot">▸ ${s.construction.map(c => esc(c.item ? c.item.name || c.item : c.kind)).join(', ')}</div>` : ''}</td></tr>`; }).join('')}
+          <td class="dfn">${s.nomad ? held(s) : s.defense_platforms ? `<b>${s.defense_platforms}</b> platforms · power <b>${A.short(s.defense_platform_power)}</b>` : '<span class="faint">no platforms</span>'}${s.construction && s.construction.length ? `<div class="hot">▸ ${s.construction.map(c => esc(c.item ? c.item.name || c.item : c.kind)).join(', ')}</div>` : ''}</td></tr>`; }).join('')}
         </tbody></table>` : '<div class="empty">No upgraded starbases</div>'}</section>`);
       if (sb.outpost_systems && sb.outpost_systems.length) out.push(`<details class="box out outs"><summary><span class="ol">OUTPOSTS</span><span class="os">${A.num(sb.outpost_count, 0)} systems · click to list</span></summary><div class="ls">${[...sb.outpost_systems].sort((a, b) => a.localeCompare(b)).map(n => `<span>${esc(n)}</span>`).join('')}</div></details>`);
     }

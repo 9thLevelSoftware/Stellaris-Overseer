@@ -331,6 +331,18 @@ pub fn resolve(
                         .then(|| i(format!("megastructures/{base}.dds")))
                         .flatten()
                 })
+                // the finished Arc Furnace (stage 4) has none of its own: the stage before it
+                .or_else(|| {
+                    let stage: u32 = key.get(base.len() + 1..)?.parse().ok()?;
+                    (1..stage)
+                        .rev()
+                        .find_map(|n| i(format!("megastructures/{base}_{n}.dds")))
+                })
+                // `gateway_final`, `gateway_restored` → `gateway.dds`
+                .or_else(|| {
+                    let (family, _) = key.rsplit_once('_')?;
+                    i(format!("megastructures/{family}.dds"))
+                })
         }
         "starbase_modules" | "starbase_buildings" => sprite(format!("GFX_sm_{key}"))
             .or_else(|| sprite(format!("GFX_starbase_{key}")))

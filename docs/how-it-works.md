@@ -25,6 +25,7 @@ Every value comes from your save or from your installed game files. Anything the
 - **Mods:** not supported. Definitions come from the base game only.
 - **Tested saves:** a 2200 start, a 2264 mid-game and a 2303 late-game save, and a 4.5.4 multiplayer save. The dashboard is also checked as 13 different empires from the late-game save.
 - **More saves:** the dashboard has been checked to display correctly with hive minds, megacorporations, void dwellers, necrophages and other empire types as the player's own empire, but mostly from one game (plus one 4.5.4 multiplayer save). Bug reports with a save attached are very welcome.
+- **Nomads:** checked with the two AI nomads of a 4.5.4 multiplayer save. What a waystation collects from a megastructure is worked out from the game's rules and marked as an estimate.
 - **Game patches:** each patch can change save fields and rules; the tool is checked against 4.6.2.
 - **Map advice:** a guide, not a battle simulator. It weighs fleet power, borders, pacts, truces and the lanes between systems; admirals and system effects such as nebulae aren't counted.
 - **Science plan:** averages, not promises: a run of bad rolls can add years. A trip counts as 1.6 months a jump, whatever your engines. Rifts are left out, because the save doesn't tell how long one will take. New finds and hires change the plan with the next save.

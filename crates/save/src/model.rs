@@ -235,6 +235,9 @@ pub struct SystemRef {
 pub struct Planet {
     pub colony_id: ColonyId,
     pub planet_id: Option<PlanetId>,
+    /// The arkship it lives on, for a nomad's colony.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ship: Option<ShipId>,
     pub name: Option<NameTemplate>,
     pub class: Option<String>,
     pub size: Option<i64>,
@@ -418,6 +421,17 @@ pub struct Starbase {
     pub defense_platforms: usize,
     pub defense_platform_power: f64,
     pub construction: Vec<ConstructionItem>,
+    /// A waystation's stockpile (`ships.<station>.resources`): what it collected and holds
+    /// until an arkship or logistic ship picks it up. No budget line shows it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub stock: ResourceMap,
+    /// How full that stockpile is, 0 to 1 (`variables.waystation_collection_fill`, kept by
+    /// the game each month).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill: Option<f64>,
+    /// The wayline a waystation is on (`waystation_networks.<id>.waystations` lists it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize)]

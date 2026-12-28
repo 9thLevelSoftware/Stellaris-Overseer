@@ -48,16 +48,15 @@ pub fn planets(ctx: &Ctx, country: &Block) -> Result<Vec<Planet>> {
 }
 
 fn planet(ctx: &Ctx, colony_id: ColonyId, col: &Block) -> Result<Planet> {
-    let planet_id = match (
+    // a nomad's colony lives on an arkship: that ship has the name, class, size, build queue
+    // and place a planet has, in the same fields
+    let (planet_id, ship, pl) = match (
         col.path(&["carrier", "type"]).and_then(Node::as_str),
         col.path(&["carrier", "reference"]).and_then(Node::as_u64),
     ) {
-        (Some("planet"), Some(r)) => Some(PlanetId(r)),
-        _ => None,
-    };
-    let pl = match planet_id {
-        Some(pid) => block_of(ctx.planets.get(pid)?),
-        None => None,
+        (Some("planet"), Some(r)) => (Some(PlanetId(r)), None, block_of(ctx.planets.get(r)?)),
+        (Some("ship"), Some(r)) => (None, Some(ShipId(r)), block_of(ctx.ships.get(r)?)),
+        _ => (None, None, None),
     };
 
     // Pop groups
@@ -257,6 +256,7 @@ fn planet(ctx: &Ctx, colony_id: ColonyId, col: &Block) -> Result<Planet> {
     Ok(Planet {
         colony_id,
         planet_id,
+        ship,
         name: pl
             .as_ref()
             .and_then(|p| p.get("name"))
@@ -644,5 +644,37 @@ mod tests {
                 "{v}"
             );
         }
+    }
+
+    #[test]
+    fn a_nomads_colony_is_its_arkship() {
+        let gs = Gamestate::new(
+            b"colony={ 9={ carrier={ type=ship reference=54 } species_information={ 11={ num_pops=300 } } } }\n\
+            planets={ planet={ } }\n\
+            pop_groups={ }\n\
+            pop_jobs={ }\n\
+            districts={ }\n\
+            zones={ }\n\
+            buildings={ }\n\
+            construction={ queue_mgr={ queues={ 37={ simultaneous=1 } } } item_mgr={ items={ } } }\n\
+            galactic_object={ 520={ name={ key=\"NAME_Ledameth\" } } }\n\
+            fleet={ }\n\
+            ships={ 54={ colony=9 planet_class=\"pc_ark\" planet_size=9 build_queue=37 name={ key=\"NAME_Ark\" } coordinate={ x=9.96 y=9.96 origin=520 } } }\n\
+            ship_design={ }\n\
+            starbase_mgr={ starbases={ } }\n\
+            species_db={ }\n\
+            leaders={ }\n\
+            country={ 0={ is_nomadic=yes owned_planets={ 9 } } }\n"
+                .to_vec(),
+        )
+        .unwrap();
+        let p = the_planet(&gs, V45);
+        assert_eq!(p.name.as_ref().unwrap().key, "NAME_Ark");
+        assert_eq!((p.class.as_deref(), p.size), (Some("pc_ark"), Some(9)));
+        assert_eq!((p.planet_id, p.ship), (None, Some(ShipId(54))));
+        let at = p.system.as_ref().unwrap();
+        assert_eq!(at.id, SystemId(520));
+        assert_eq!(at.name.as_ref().unwrap().key, "NAME_Ledameth");
+        assert_eq!(p.construction_simultaneous, Some(1), "its own build queue");
     }
 }

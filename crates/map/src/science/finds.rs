@@ -232,6 +232,7 @@ impl Look<'_, '_> {
             Some(o) if o != self.cx.me => {
                 !self.closed.contains(&o)
                     && (held
+                        || self.cx.nomadic()
                         || !self
                             .cx
                             .g
@@ -706,8 +707,14 @@ impl Look<'_, '_> {
     /// What has to happen before a science ship can work in system `i`. Returns the needs, the
     /// first of them, and a reason when it can't be done at all.
     fn access(&self, i: usize, f: &mut Find) -> Option<String> {
-        // an empire without systems, such as nomads, starts from where its ships are
-        let mut from: Vec<usize> = self.cx.mine.iter().copied().collect();
+        // nomads start from their arkships and waystations; an empire without systems from
+        // where its ships are
+        let nomad = self.cx.nomadic();
+        let mut from: Vec<usize> = if nomad {
+            self.cx.at.iter().copied().collect()
+        } else {
+            self.cx.mine.iter().copied().collect()
+        };
         if from.is_empty() {
             let sc = &self.cx.g.science;
             from = (sc.leaders.iter().filter_map(|l| l.fleet.and(l.system)))
@@ -719,7 +726,7 @@ impl Look<'_, '_> {
         let Some(way) = self.way(&from, i) else {
             return Some("No lane you know leads there.".into());
         };
-        if !self.cx.mine.is_empty() && !self.cx.mine.contains(&i) {
+        if nomad && way.jumps > 0 || !self.cx.mine.is_empty() && !self.cx.mine.contains(&i) {
             f.j = Some(way.jumps);
         }
         if let Some(o) = way.shut {
@@ -804,7 +811,11 @@ impl Look<'_, '_> {
             for p in &mut f.pays {
                 p.s = p.s.replace(
                     STATION,
-                    "Claim the system and build a station to collect it",
+                    if self.cx.nomadic() {
+                        "A waystation there with the right module collects it"
+                    } else {
+                        "Claim the system and build a station to collect it"
+                    },
                 );
             }
         }
@@ -832,6 +843,27 @@ impl Look<'_, '_> {
     /// What a dig, an anomaly or a rift in somebody else's space says.
     fn theirs(&self, i: usize) -> Option<u64> {
         self.cx.graph.owner[i].filter(|&o| o != self.cx.me)
+    }
+
+    /// Nomads own no system, so the game lets them dig in anybody's space, and enter its rifts,
+    /// while they have a research agreement with the owner (`can_excavate_outside_borders` and
+    /// `can_explore_rifts_outside_borders` in the game rules).
+    fn agreement(&self, o: u64) -> Option<Need> {
+        let has = (self.cx.snap.diplomacy.empires.iter())
+            .find(|e| e.header.country.0 == o)
+            .and_then(|e| e.player_view.as_ref())
+            .is_some_and(|r| r.research_agreement);
+        (!has).then(|| Need {
+            t: "Research agreement".into(),
+            s: format!("With {}, who own the system.", self.short(o)),
+            ok: false,
+            k: "way",
+        })
+    }
+
+    /// Only empires sign research agreements.
+    fn signs(&self, o: u64) -> bool {
+        self.cx.kind_of(o) == "default"
     }
 
     // ------------------------------------------------------------------ digs
@@ -872,13 +904,26 @@ impl Look<'_, '_> {
             };
             self.fact(&mut f, facts().digs.get(&s.kind));
             let mine = cx.mine.contains(&i);
-            let why = if let Some(o) = self.theirs(i) {
+            let nomad = cx.nomadic();
+            let theirs = self.theirs(i);
+            let why = if let Some(o) = theirs.filter(|&o| !nomad || !(abroad || self.signs(o))) {
                 Some(format!(
                     "In {} space. Only the owner can dig there.",
                     self.short(o)
                 ))
             } else {
                 let why = self.access(i, &mut f);
+                if let (Some(o), true) = (theirs, why.is_none()) {
+                    let need = self.agreement(o);
+                    if abroad && need.is_some() {
+                        f.note = format!(
+                            "Without a research agreement, {} will mind you digging here.",
+                            self.short(o)
+                        );
+                    } else {
+                        f.miss.extend(need);
+                    }
+                }
                 // nobody can claim what hasn't been surveyed, so that comes first
                 if why.is_none() && !s.visible_to.contains(&cx.me) && !mine {
                     f.miss.push(Need {
@@ -888,7 +933,7 @@ impl Look<'_, '_> {
                         k: "survey",
                     });
                 }
-                if !mine && !abroad && why.is_none() {
+                if !mine && !abroad && !nomad && why.is_none() {
                     f.miss.push(self.claim(i, f.j));
                     let n = "tr_archivism_frontier_archaeology";
                     if cx.game.loc.contains(n) {
@@ -1102,13 +1147,18 @@ impl Look<'_, '_> {
                         });
                     }
                 }
-                if let Some(o) = self.theirs(i) {
+                let nomad = cx.nomadic();
+                let theirs = self.theirs(i);
+                if let Some(o) = theirs.filter(|&o| !nomad || !self.signs(o)) {
                     Some(format!(
                         "In {} space. Only the owner can go in.",
                         self.short(o)
                     ))
                 } else {
                     let why = self.access(i, &mut f);
+                    if let (Some(o), true) = (theirs, why.is_none()) {
+                        f.miss.extend(self.agreement(o));
+                    }
                     if !known && why.is_none() {
                         f.miss.insert(
                             0,
@@ -1123,7 +1173,7 @@ impl Look<'_, '_> {
                             },
                         );
                     }
-                    if why.is_none() && !cx.mine.contains(&i) {
+                    if why.is_none() && !nomad && !cx.mine.contains(&i) {
                         f.miss.push(self.claim(i, f.j));
                     }
                     why
@@ -1502,8 +1552,9 @@ impl Look<'_, '_> {
                         "Wait for the tomb".into()
                     },
                     s: format!(
-                        "{} its tomb can appear inside your borders, about 1 chance in 20 a year. One time in four it goes to another empire.",
-                        if cx.year < year { "Then" } else { "Now" }
+                        "{} its tomb can appear {}, about 1 chance in 20 a year. One time in four it goes to another empire.",
+                        if cx.year < year { "Then" } else { "Now" },
+                        if cx.nomadic() { "for you" } else { "inside your borders" }
                     ),
                     ok: false,
                     k: "wait",

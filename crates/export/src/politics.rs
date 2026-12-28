@@ -585,9 +585,11 @@ impl<'a> Ev<'a> {
                     // its techs aren't read: a nomad origin says yes, a save without the
                     // Nomads DLC says no, anything else stays open
                     "is_nomadic" => {
-                        let nomad = e
-                            .and_then(|e| e.header.origin.as_deref())
-                            .is_some_and(|o| NOMAD_ORIGINS.contains(&o));
+                        let nomad = e.is_some_and(|e| {
+                            e.header.nomadic
+                                || (e.header.origin.as_deref())
+                                    .is_some_and(|o| NOMAD_ORIGINS.contains(&o))
+                        });
                         (nomad || !s.gating.required_dlcs.iter().any(|d| d == "Nomads"))
                             .then(|| yn(nomad))
                     }
@@ -676,7 +678,7 @@ impl<'a> Ev<'a> {
             "has_tradition" => has(&s.traditions.picks),
             "is_country_type" => tri(s.gating.country_type.as_deref() == Some(v)),
             "has_federation" => yn(self.federation.is_some()),
-            "is_nomadic" => yn(nomadic(|t| {
+            "is_nomadic" => yn(nomadic(s.empire.nomadic, |t| {
                 s.research.researched.iter().any(|x| x.tech == t)
             })?),
             "has_diplo_migration_treaty" | "has_migration_access" => {
@@ -721,6 +723,7 @@ fn country_facts(snap: &Snapshot) -> stellaris_gamedata::cond::Facts {
             .map(|t| t.tech.clone())
             .collect(),
         country_flags: snap.gating.country_flags.iter().cloned().collect(),
+        nomadic: snap.empire.nomadic,
         global_flags: snap.gating.global_flags.iter().cloned().collect(),
         policy_flags: snap.gating.policy_flags.iter().cloned().collect(),
         country_type: snap.gating.country_type.clone(),

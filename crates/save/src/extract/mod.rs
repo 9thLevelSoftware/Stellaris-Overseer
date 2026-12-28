@@ -116,7 +116,8 @@ pub fn snapshot(save: &LoadedSave, player_override: Option<u64>) -> Result<Snaps
     let research = economy::research(&country);
     let traditions = economy::traditions(&country);
     let planets = planets::planets(&ctx, &country)?;
-    let fr = fleets::fleets_and_starbases(&ctx, &country)?;
+    let mut fr = fleets::fleets_and_starbases(&ctx, &country)?;
+    fleets::waylines(gs, &mut fr.starbases)?;
     let megastructures = megastructures::owned(gs, &ctx, player.country.0)?;
     let megastructures_building = megastructures::being_built(&ctx, &country)?;
     let (territory, galaxy_bodies) = territory::bodies(gs, &ctx, player.country.0, &fr.starbases)?;

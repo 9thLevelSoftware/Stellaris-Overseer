@@ -403,6 +403,8 @@ impl Model<'_, '_> {
         match self.g().owner[i] {
             None => true,
             Some(o) if o == self.cx.me || o == att || allies.contains(&o) => true,
+            // nomads go through closed borders
+            _ if self.cx.nomads.contains_key(&att) => true,
             // closed borders only bind empires: creatures and guardians hold no borders
             Some(o) => !(self.borders.contains(&o) && self.g().closed.contains(&(o, att))),
         }
@@ -421,9 +423,11 @@ impl Model<'_, '_> {
             .iter()
             .flat_map(|(a, al)| std::iter::once(*a).chain(al.iter().copied()))
             .collect();
-        (0..self.g().len())
+        let mut from: Vec<usize> = (0..self.g().len())
             .filter(|&i| self.g().owner[i].is_some_and(|o| ids.contains(&o)))
-            .collect()
+            .collect();
+        from.extend(ids.iter().filter_map(|o| self.cx.nomads.get(o)).flatten());
+        from
     }
 
     fn reached(
@@ -437,7 +441,8 @@ impl Model<'_, '_> {
                 blockers.contains(&i)
             });
         (
-            self.mine
+            self.cx
+                .at
                 .iter()
                 .filter(|&&i| dist[i] != u32::MAX)
                 .map(|&i| (i, dist[i]))
@@ -843,7 +848,7 @@ pub fn threats(cx: &Ctx, sx: &BTreeMap<u64, SystemInfo>, megas: &[MegaRow]) -> T
     };
     let bd = &cx.border_dist;
     let near_of = |o: u64| -> u32 {
-        cx.systems_of(o)
+        cx.places_of(o)
             .iter()
             .map(|&i| bd[i])
             .min()
@@ -901,7 +906,7 @@ pub fn threats(cx: &Ctx, sx: &BTreeMap<u64, SystemInfo>, megas: &[MegaRow]) -> T
         if id == me || !(c.kind == "default" || c.kind == "awakened_fallen_empire") {
             continue;
         }
-        if cx.systems_of(id).is_empty() {
+        if cx.places_of(id).is_empty() {
             continue;
         }
         let name = cx.ename(Some(id));
@@ -1092,6 +1097,16 @@ pub fn threats(cx: &Ctx, sx: &BTreeMap<u64, SystemInfo>, megas: &[MegaRow]) -> T
         .iter()
         .filter(|a| a.rating != "ignore" && !a.no_forts)
     {
+        // nomads move about and ignore borders, so no line of forts faces them: only the
+        // settled empires on their side are planned for
+        let src: Vec<usize> = if a.side.iter().any(|x| cx.nomads.contains_key(&x.0)) {
+            (a.side.iter()).flat_map(|x| cx.systems_of(x.0)).collect()
+        } else {
+            Vec::new()
+        };
+        if src.is_empty() && cx.nomads.contains_key(&a.id) {
+            continue;
+        }
         ts.push(Threat {
             id: a.id.to_string(),
             name: if a.side.len() > 1 {
@@ -1106,7 +1121,7 @@ pub fn threats(cx: &Ctx, sx: &BTreeMap<u64, SystemInfo>, megas: &[MegaRow]) -> T
             rating: a.rating.clone(),
             atts: vec![(a.id, a.side[1..].iter().map(|x| x.0).collect())],
             worm: a.worm,
-            src: Vec::new(),
+            src,
         });
     }
     // events: where they would start

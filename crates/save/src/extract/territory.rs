@@ -55,11 +55,18 @@ pub fn guest_station(level: Option<&str>) -> bool {
     })
 }
 
+/// Whether a starbase of this `level` is a nomad's waystation or arkship. Nomads can't own
+/// systems, so these never do, not even in a system nobody else holds.
+pub fn nomad_station(level: Option<&str>) -> bool {
+    level.is_some_and(|l| l.contains("waystation") || l.contains("arkship"))
+}
+
 /// system id → owning country: the country whose fleets hold the system's starbase
 /// (`galactic_object.<id>.starbases` → `starbase_mgr.starbases.<id>.station` (a ship) →
 /// `ships.<id>.fleet` → the country listing that fleet in `fleets_manager.owned_fleets`).
 /// Sectors are not used: they do not list every owned system. An enclave, voidworms or the
 /// Caravaneers can have a station in an empire's system; the empire's own decides then.
+/// A nomad's waystation or arkship never makes a system theirs ([`nomad_station`]).
 fn system_owners(gs: &Gamestate, ctx: &Ctx) -> Result<BTreeMap<u64, u64>> {
     let mut fleet_owner: BTreeMap<u64, u64> = BTreeMap::new();
     if let Ok(db) = gs.database(&["country"]) {
@@ -99,6 +106,9 @@ fn system_owners(gs: &Gamestate, ctx: &Ctx) -> Result<BTreeMap<u64, u64>> {
             let Some(base) = block_of(ctx.starbases.get(sb)?) else {
                 continue;
             };
+            if nomad_station(base.str("level")) {
+                continue;
+            }
             let Some(station) = base.u64("station") else {
                 continue;
             };
@@ -119,6 +129,11 @@ fn system_owners(gs: &Gamestate, ctx: &Ctx) -> Result<BTreeMap<u64, u64>> {
         out.entry(sys).or_insert(o);
     }
     Ok(out)
+}
+
+#[cfg(test)]
+pub(super) fn owners_for_tests(gs: &Gamestate, ctx: &Ctx) -> Result<BTreeMap<u64, u64>> {
+    system_owners(gs, ctx)
 }
 
 struct Lookups {
@@ -217,6 +232,7 @@ pub fn bodies(
     let owners = system_owners(gs, ctx)?;
     let mut systems: Vec<u64> = starbases
         .iter()
+        .filter(|s| !nomad_station(s.level.as_deref()))
         .filter_map(|s| s.system.as_ref().map(|r| r.id.0))
         .collect();
     systems.sort_unstable();

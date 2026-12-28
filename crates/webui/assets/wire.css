@@ -8,6 +8,9 @@
    Hierarchy comes from ink weight (ink / ink2 / ink3); red (--red) only ever means "bad".
    ===================================================================================== */
 @font-face{font-family:"Poster";src:local("Gill Sans Ultra Bold Condensed"),local("GillSans-UltraBoldCondensed")}
+/* Linux has none of Windows' display faces (Impact, Bahnschrift, Stencil): the heaviest narrow face there is, so
+   headings stay headlines. It comes after Impact everywhere, so Windows and macOS never get to it. */
+@font-face{font-family:"Poster Linux";src:local("Anton"),local("Anton-Regular"),local("Oswald Bold"),local("Oswald-Bold"),local("Roboto Condensed Bold"),local("RobotoCondensed-Bold"),local("Liberation Sans Narrow Bold"),local("LiberationSansNarrow-Bold"),local("Nimbus Sans Narrow Bold"),local("NimbusSansNarrow-Bold"),local("Ubuntu Sans Condensed ExtraBold"),local("Noto Sans Condensed ExtraBold"),local("NotoSans-CondensedExtraBold"),local("DejaVu Sans Condensed Bold"),local("DejaVuSansCondensed-Bold"),local("DejaVu Sans Bold"),local("DejaVuSans-Bold")}
 :root{
   --red:#9e1616; --red-hi:#b81d1d; --red-lt:#ff8a76; --red-wash:rgba(158,22,22,.075);
   /* the empire's own colour (set from its flag by core.js; the State Wire red until then). Red itself only means "bad". */
@@ -18,13 +21,14 @@
   --phys:#2b6cb3; --soc:#0d8a6c; --eng:#d25d1c;
   --rule:rgba(18,17,16,.22); --rule2:rgba(18,17,16,.12);
   --t0:var(--ink); --t1:var(--ink); --t2:var(--ink2); --t3:var(--ink3); --t4:var(--ink4);
-  --mono:"Cascadia Mono","Cascadia Code",Consolas,"Lucida Console",monospace;
-  --cond:"Bahnschrift Condensed",Bahnschrift,"Arial Narrow",sans-serif;
-  --semi:"Bahnschrift SemiCondensed",Bahnschrift,"Arial Narrow",sans-serif;
-  --ui:Bahnschrift,"Segoe UI",sans-serif;
-  --head:"Poster",Impact,sans-serif;
-  --num:Impact,"Poster",sans-serif;
-  --stamp:Stencil,Impact,sans-serif;
+  --mono:"Cascadia Mono","Cascadia Code",Consolas,"Lucida Console","JetBrains Mono","DejaVu Sans Mono","Noto Sans Mono","Liberation Mono",monospace;
+  --linux-cond:"Roboto Condensed","Liberation Sans Narrow","Nimbus Sans Narrow","Ubuntu Condensed","Noto Sans Condensed","DejaVu Sans Condensed";
+  --cond:"Bahnschrift Condensed",Bahnschrift,"Arial Narrow",var(--linux-cond),sans-serif;
+  --semi:"Bahnschrift SemiCondensed",Bahnschrift,"Arial Narrow",var(--linux-cond),sans-serif;
+  --ui:Bahnschrift,"Segoe UI","Ubuntu Sans",Ubuntu,"Noto Sans","Liberation Sans",sans-serif;
+  --head:"Poster",Impact,"Poster Linux",sans-serif;
+  --num:Impact,"Poster","Poster Linux",sans-serif;
+  --stamp:Stencil,Impact,"Poster Linux",sans-serif;
   --grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .32  0 0 0 0 .25  0 0 0 0 .18  0 0 0 .11 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   --speckle:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='s'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' seed='4'/%3E%3CfeColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -3.2 2.55'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23s)'/%3E%3C/svg%3E");
   --dots:radial-gradient(circle,rgba(18,17,16,.5) 1px,transparent 1.5px);
@@ -529,7 +533,7 @@ body[data-status=load] .press{height:6px;background:repeating-linear-gradient(-4
 .ledger .row.neg{background:linear-gradient(90deg,transparent 40%,var(--red-wash))}
 .ledger .row.neg .net{justify-self:end}
 .ledger .row.neg .net .dn{display:inline-block;background:var(--red);color:var(--on-acc);padding:1px 6px;font-weight:700}
-.ledger .hd,.cols .hd{display:grid;grid-template-columns:22px minmax(0,1fr) 9ch 10ch;gap:12px;font:700 11.5px/1 var(--cond);letter-spacing:.15em;color:var(--ink3);padding:0 0 7px;border-bottom:1.5px solid var(--ink)}
+.ledger .hd,.cols .hd{display:grid;grid-template-columns:22px minmax(0,1fr) 9ch 10ch;gap:12px;white-space:nowrap;font:700 11.5px/1 var(--cond);letter-spacing:.15em;color:var(--ink3);padding:0 0 7px;border-bottom:1.5px solid var(--ink)}
 .ledger .hd span:nth-child(n+3){text-align:right}
 
 /* research now */
@@ -1287,6 +1291,7 @@ pre.pv{margin:10px 0 0;max-height:280px;overflow:auto;padding:12px 14px;font:12p
 .fx{display:inline-flex;align-items:baseline;gap:5px;padding:3px 7px 2px;border:1.5px solid var(--ink4);font-size:12.5px;color:var(--ink2);white-space:nowrap}
 .fx b{font:600 13px var(--mono);color:var(--ink)}
 .fx small{font-size:11.5px;color:var(--ink3)}
+.mflow .est{margin-left:6px;font:500 11.5px var(--mono);color:var(--ink3)}
 .fx .ico{align-self:center}
 .fx.hot{border-color:var(--red-tx)}
 .wk{font:700 10.5px/1 var(--cond);letter-spacing:.12em;color:var(--ink3);cursor:help;padding:4px 2px;border-bottom:1px dotted var(--ink4)}
@@ -1912,3 +1917,9 @@ html[data-paper=blackout] :is(.ear-c:hover,.ear-c[data-on],.menu a.on .c,.chipb.
   .menu a.on{padding-right:20px}
 }
 @media (max-width:1020px){.menu a>.k{display:none}.menu a{padding:0 8px}}
+
+/* ---- nomads: waystations and what waits in them -------------------------------------------- */
+.way .note{margin-top:8px}
+.sbt .wst{display:flex;flex-wrap:wrap;gap:3px 12px}
+.sbt .wst i{display:inline-flex;align-items:center;gap:4px;font:400 13px/1.2 var(--mono);font-style:normal;color:var(--ink2)}
+.sbt .wst.full i{color:var(--ink);font-weight:700}

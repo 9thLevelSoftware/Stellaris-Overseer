@@ -473,7 +473,10 @@ impl<'a> Ctx<'a> {
     /// Whether the empire is nomadic: from its techs, else from a nomadic council seat or origin.
     fn nomadic(&self) -> bool {
         let techs = &self.snap.research.researched;
-        nomadic(|t| techs.iter().any(|x| x.tech == t)).unwrap_or_else(|| {
+        nomadic(self.snap.empire.nomadic, |t| {
+            techs.iter().any(|x| x.tech == t)
+        })
+        .unwrap_or_else(|| {
             self.snap
                 .council
                 .iter()

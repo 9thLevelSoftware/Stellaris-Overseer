@@ -7,8 +7,10 @@ use stellaris_core::ids::*;
 use stellaris_core::name::NameTemplate;
 use stellaris_core::Result;
 
+use super::economy::resource_map;
 use super::planets::{block_of, construction_queue, system_ref};
 use super::Ctx;
+use crate::gamestate::Gamestate;
 use crate::model::*;
 
 pub struct FleetsResult {
@@ -263,10 +265,22 @@ fn starbases(ctx: &Ctx, station_fleets: &[StationFleet]) -> Result<Vec<Starbase>
             Some(q) => construction_queue(ctx, ConstructionQueueId(q))?,
             None => (Vec::new(), None),
         };
+        let level = b.string("level");
+        let waystation = level.as_deref().is_some_and(|l| l.contains("waystation"));
+        // an arkship moves, so no system lists it: it is where its ship is
+        let nomad = super::territory::nomad_station(level.as_deref());
+        let ship = match nomad {
+            true => block_of(ctx.ships.get(station)?),
+            false => None,
+        };
+        let system_id = system_id.or_else(|| {
+            let origin = ship.as_ref()?.path(&["coordinate", "origin"])?.as_u64()?;
+            (origin != u64::from(u32::MAX)).then_some(origin)
+        });
         out.push(Starbase {
             id: StarbaseId(id),
             system: system_ref(ctx, system_id)?,
-            level: b.string("level"),
+            level,
             starbase_type: b.string("type"),
             modules: slot_values("modules"),
             buildings: slot_values("buildings"),
@@ -274,9 +288,44 @@ fn starbases(ctx: &Ctx, station_fleets: &[StationFleet]) -> Result<Vec<Starbase>
             defense_platforms: plat_count,
             defense_platform_power: plat_power,
             construction,
+            stock: ship
+                .as_ref()
+                .filter(|_| waystation)
+                .and_then(|s| s.block("resources"))
+                .map(resource_map)
+                .unwrap_or_default(),
+            fill: waystation
+                .then(|| {
+                    b.path(&["variables", "waystation_collection_fill"])?
+                        .as_f64()
+                })
+                .flatten(),
+            // the networks are a list of their own: see `waylines`
+            network: None,
         });
     }
     Ok(out)
+}
+
+/// Which wayline each waystation is on: `waystation_networks.<id>.waystations` lists them.
+pub fn waylines(gs: &Gamestate, starbases: &mut [Starbase]) -> Result<()> {
+    let nomad = |s: &Starbase| super::territory::nomad_station(s.level.as_deref());
+    if !starbases.iter().any(nomad) {
+        return Ok(());
+    }
+    let Some(db) = gs.optional_database(&["waystation_networks"])? else {
+        return Ok(());
+    };
+    for key in db.keys() {
+        let (Ok(id), Some(b)) = (key.parse::<u64>(), block_of(db.get(key)?)) else {
+            continue;
+        };
+        let on: Vec<u64> = (b.block("waystations").map(|w| w.items_u64())).unwrap_or_default();
+        for s in starbases.iter_mut().filter(|s| on.contains(&s.id.0)) {
+            s.network = Some(id);
+        }
+    }
+    Ok(())
 }
 
 fn contains(hay: &[u8], needle: &[u8]) -> bool {
@@ -286,7 +335,6 @@ fn contains(hay: &[u8], needle: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gamestate::Gamestate;
     use crate::version::GameVersion;
 
     /// Fleet 1 is between systems on its way to system 5; fleet 2 sits in system 5
@@ -332,5 +380,68 @@ mod tests {
             home.destination.is_none(),
             "a fleet in a system has no destination"
         );
+    }
+
+    /// Country 3 is a nomad: a waystation in system 5 beside country 1's outpost, one alone in
+    /// system 6, and an arkship passing through system 7.
+    const NOMAD: &str = "colony={ }\n\
+        planets={ planet={ } }\n\
+        pop_groups={ }\n\
+        pop_jobs={ }\n\
+        districts={ }\n\
+        zone_slots={ }\n\
+        zones={ }\n\
+        buildings={ }\n\
+        construction={ queue_mgr={ queues={ } } item_mgr={ items={ } } }\n\
+        galactic_object={ 5={ name={ key=\"A\" } starbases={ 90 40 } } 6={ name={ key=\"B\" } starbases={ 41 } } 7={ name={ key=\"C\" } } }\n\
+        fleet={ 1={ ship_class=shipclass_starbase properties={ station=yes } ships={ 11 } } 2={ ship_class=shipclass_starbase properties={ station=yes } ships={ 12 } } 3={ ship_class=shipclass_starbase properties={ station=yes } ships={ 13 } } 4={ ship_class=shipclass_starbase properties={ station=yes } ships={ 14 } } }\n\
+        ships={ 11={ fleet=1 } 12={ fleet=2 coordinate={ x=0 y=0 origin=5 } resources={ minerals=1000 alloys=505.5 } } 13={ fleet=3 coordinate={ x=0 y=0 origin=6 } } 14={ fleet=4 coordinate={ x=0 y=0 origin=7 } resources={ energy=9 } } }\n\
+        ship_design={ }\n\
+        starbase_mgr={ starbases={ 90={ level=\"starbase_level_outpost\" station=11 } 40={ level=\"starbase_level_waystation_1\" station=12 modules={ 0=waystation_mining_module } variables={ waystation_collection_fill=1 } } 41={ level=\"starbase_level_waystation_2\" station=13 } 42={ level=\"starbase_level_civilian_arkship_1\" station=14 } } }\n\
+        species_db={ }\n\
+        leaders={ }\n\
+        waystation_networks={ 0={ waystations={ 40 41 } } }\n\
+        country={ 1={ fleets_manager={ owned_fleets={ { fleet=1 } } } } 3={ is_nomadic=yes fleets_manager={ owned_fleets={ { fleet=2 } { fleet=3 } { fleet=4 } } } } }\n";
+
+    #[test]
+    fn waystations_hold_what_they_collect() {
+        let gs = Gamestate::new(NOMAD.as_bytes().to_vec()).unwrap();
+        let ctx = Ctx::new(&gs, GameVersion::parse("Corona Borealis v4.6.2")).unwrap();
+        let country = gs.parse_path(&["country", "3"]).unwrap().unwrap();
+        let mut r = fleets_and_starbases(&ctx, country.as_block().unwrap()).unwrap();
+        waylines(&gs, &mut r.starbases).unwrap();
+        let by_id = |id| r.starbases.iter().find(|s| s.id == StarbaseId(id)).unwrap();
+        let system = |id| by_id(id).system.as_ref().map(|s| s.id.0);
+
+        let way = by_id(40);
+        assert_eq!(way.stock["minerals"], 1000.0);
+        assert_eq!(way.stock["alloys"], 505.5);
+        assert_eq!((way.fill, way.network), (Some(1.0), Some(0)));
+        assert_eq!(system(40), Some(5));
+        assert!(by_id(41).stock.is_empty() && by_id(41).network == Some(0));
+        // an arkship isn't in any system's list: its ship says where it is, and what that
+        // carries is no waystation's stockpile
+        assert_eq!(system(42), Some(7));
+        assert!(by_id(42).stock.is_empty() && by_id(42).fill.is_none());
+    }
+
+    #[test]
+    fn nomads_never_own_a_system() {
+        use super::super::territory::{bodies, nomad_station, owners_for_tests};
+        assert!(nomad_station(Some("starbase_level_waystation_1")));
+        assert!(nomad_station(Some("starbase_level_civilian_arkship_1")));
+        assert!(!nomad_station(Some("starbase_level_outpost")) && !nomad_station(None));
+        let gs = Gamestate::new(NOMAD.as_bytes().to_vec()).unwrap();
+        let ctx = Ctx::new(&gs, GameVersion::parse("Corona Borealis v4.6.2")).unwrap();
+        // 5 is the outpost's, although the waystation has the lower id; 6 and 7 are nobody's
+        assert_eq!(
+            owners_for_tests(&gs, &ctx).unwrap(),
+            BTreeMap::from([(5u64, 1u64)])
+        );
+        let country = gs.parse_path(&["country", "3"]).unwrap().unwrap();
+        let r = fleets_and_starbases(&ctx, country.as_block().unwrap()).unwrap();
+        assert_eq!(r.starbases.len(), 3);
+        let (mine, _) = bodies(&gs, &ctx, 3, &r.starbases).unwrap();
+        assert!(mine.is_empty(), "a nomad has no territory");
     }
 }

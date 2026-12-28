@@ -222,6 +222,16 @@ The switches start from [`export.toml`](configuration.md#the-status-brief), and 
 
 When a new version is out, a **Late edition** stamp appears in the masthead. The edition window (`E`) shows what's new and installs it in one click. See [Updates](install.md#updates) for the Ask, Auto and Off settings.
 
+## Playing as nomads
+
+Nomads own no systems, so the dashboard follows your arkships and waystations instead:
+
+- **Planets** shows your arkships as the colonies they are: where each one is, its decks, jobs and build queue.
+- **Economy** lists what waits at your waystations. The game's monthly figures leave it out until a ship collects it, so a shortage alert tells you when there is some to collect.
+- **Military** lists your arkships and waystations, what each one holds and which are full.
+- **Megastructures** shows only what nomads can build, and what a furnace pays into your waystation.
+- **Map** marks your arkships and waystations, and leaves out forts, claims and closed borders, which don't apply to you. The Science layer says where a research agreement lets you dig.
+
 ## Your empire, your colours
 
 The dashboard takes its colours from your empire's flag, and the overview shows your real flag pattern, whether it's stripes, a circle or a plain field. Red is kept for bad news only. These are four empires from the same game:

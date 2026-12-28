@@ -36,7 +36,7 @@
     const jumpsOf = i => d.jumps.has(+i) ? d.jumps.get(+i) : null;
     const inArea = i => o.area === 'galaxy' ? d.sys.has(+i) : o.area === 'yours' ? jumpsOf(i) === 0 : (jumpsOf(i) != null && jumpsOf(i) <= o.jumps);
     const area = d.systems.filter(s => inArea(s.id));
-    const away = i => { const j = jumpsOf(i); return j == null ? 'not reachable by lane from you' : j === 0 ? 'in your space' : plural(j, 'jump') + ' from you'; };
+    const away = i => { const j = jumpsOf(i); return j == null ? 'not reachable by lane from you' : j === 0 ? (X.nomad() ? 'where you are' : 'in your space') : plural(j, 'jump') + ' from you'; };
     const boardName = id => { const b = d.boardBy.get(String(id)); return b ? (b.label || b.name) : (d.evBy.get(id) || {}).title || ename(id); };
     const tName = t => t === 'khan' ? 'the Great Khan' : t === 'worms' ? 'the Voidworm plague' : d.evBy.has(t) ? d.evBy.get(t).title : boardName(t);
 
@@ -92,7 +92,7 @@
       for (const s of area.sort((a, b) => (jumpsOf(a.id) || 0) - (jumpsOf(b.id) || 0) || a.n.localeCompare(b.n))) {
         const x = d.sxBy.get(s.id) || {}; if (x.low) continue;
         const makes = d.makes.get(s.id) || {}, unt = {};
-        for (const [r, [a, b]] of Object.entries(x.dep || {})) if (a - b >= 1) unt[r] = a - b;
+        for (const [r, [a, b]] of Object.entries(x.dep || {})) if (a - b >= 1 && !X.collects(x, r)) unt[r] = a - b;
         const worlds = (x.pl || []).filter(p => p.hab != null && p.hab > 0 && !p.o).map(p => `${p.n} (${p.c}, size ${p.s}, ${p.hab}%)`);
         const cols = (x.pl || []).filter(p => p.o != null && p.pop).map(p => `${p.n} (${X.isMe(p.o) ? 'your' : ename(p.o) + "'s"} colony, ${k(p.pop)} pops)`);
         const a = list(makes, v => v >= 0.5), u = list(unt, () => true);
@@ -119,6 +119,10 @@
         const brief1 = srv.bases && X.isMe(sb.o);
         md += `- ${s.n} [${ename(sb.o)}${X.isMe(sb.o) ? '' : ', ' + away(s.id)}]: ${sb.unseen ? 'level and modules beyond your intel' : `${sb.lvl}, ${sb.role.name}${sb.role.mix ? ' (' + sb.role.mix + ')' : ''}, defence ${k(sb.def)}${brief1 ? '' : `${sb.plat ? `, ${sb.plat} defence platforms` : ''}${sb.mods.length ? '; modules ' + cnt(sb.mods) : ''}${sb.blds.length ? '; buildings ' + cnt(sb.blds) : ''}`}`}\n`;
       }
+      // nomads' stations stand in systems they don't own; yours are in the Starbases section
+      const noms = (d.nomads || []).filter(n => inArea(n.sys) && !(srv.bases && X.isMe(n.o))), kinds = new Map();
+      for (const n of noms) { const w = `${ename(n.o)}: ${n.k === 'ark' ? 'arkship' : 'waystation'}`; if (!kinds.has(w)) kinds.set(w, []); kinds.get(w).push(sname(n.sys)); }
+      if (kinds.size) md += `- Nomads' stations, which own no system: ${[...kinds].map(([w, l]) => `${w}${l.length > 1 ? 's' : ''} at ${l.join(', ')}`).join('; ')}\n`;
       if (outs.size) md += `- Outposts: ${[...outs].sort((a, b) => X.isMe(b[0]) - X.isMe(a[0]) || b[1] - a[1]).map(([o2, n]) => `${ename(o2)} ${n}`).join(', ')}\n`;
       P.bases = {md: md + '\n', json: {starbases: ups.map(([s, sb]) => ({system: s.n, owner: ename(sb.o), level: sb.unseen ? null : sb.lvl, role: sb.unseen ? null : sb.role.name, defence: sb.unseen ? null : sb.def, platforms: sb.plat, modules: sb.mods.map(m => m[1]), buildings: sb.blds.map(b => b[1])})), outposts: Object.fromEntries([...outs].map(([o2, n]) => [ename(o2), n]))}};
     }
@@ -140,7 +144,7 @@
     }
 
     // ---- moves: what to do, what to consider, what to skip
-    if (o.moves) {
+    if (o.moves && d.moves.length) {
       const V = {do: 'Do', consider: 'Consider', skip: 'Skip'};
       let md = '### Moves: what to do next\n\n';
       for (const m of d.moves) {

@@ -11,9 +11,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 use stellaris_gamedata::cond::{Cond, Evaluator, Facts, Tri};
-use stellaris_gamedata::world::{eval3, leaves, modifier_name, DepositDef, EmpireHab};
+use stellaris_gamedata::world::{eval3, leaves, modifier_name, DepositDef, EmpireHab, WorldDefs};
 use stellaris_gamedata::GameData;
-use stellaris_save::model::{Body, Snapshot};
+use stellaris_save::model::{Body, Snapshot, Starbase};
 
 use crate::report::{Named, Names};
 
@@ -513,6 +513,7 @@ pub fn colonization(snap: &Snapshot, game: &GameData) -> Colonization {
         .map(String::as_str)
         .collect();
 
+    // nomads can't settle planets: `territory` is empty for them, and so is all of this
     let free: Vec<&Body> = snap
         .territory
         .iter()
@@ -864,8 +865,13 @@ pub struct OwnedMega {
     /// Arc Furnace: bodies in its system with a furnace deposit, and how many have a mining station.
     pub bodies: Option<usize>,
     pub stations: Option<usize>,
-    /// What mining stations on the bodies without one would add a month.
+    /// What mining stations on the bodies without one would add a month. For a nomad: what
+    /// goes uncollected for want of the right module in a waystation there.
     pub idle_gain: BTreeMap<String, f64>,
+    /// Nomads: about what goes into your waystation's stockpile there a month, by the game's
+    /// rules. It isn't in the monthly figures; it counts once a ship collects it.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub stored: BTreeMap<String, f64>,
     /// Its output as a share of your income: (resource, percent).
     pub shares: Vec<(String, f64)>,
 }
@@ -1249,6 +1255,7 @@ fn empire_facts(snap: &Snapshot) -> Facts {
         .map(|t| t.tech.clone())
         .collect();
     f.country_flags = snap.gating.country_flags.iter().cloned().collect();
+    f.nomadic = snap.empire.nomadic;
     f.global_flags = snap.gating.global_flags.iter().cloned().collect();
     f.policy_flags = snap.gating.policy_flags.iter().cloned().collect();
     f.country_type = snap.gating.country_type.clone();
@@ -1273,6 +1280,68 @@ fn perks_in(c: &Cond, triggers: &BTreeMap<String, Cond>, out: &mut Vec<String>, 
         Cond::Scope { inner, .. } => perks_in(inner, triggers, out, depth + 1),
         _ => {}
     }
+}
+
+/// Where a nomad works deposits. Settled empires do it with stations inside their borders;
+/// nomads have no borders, only waystations, and each module there collects its resources from
+/// every deposit in the system, whoever else has a mining station on it.
+#[derive(Default)]
+struct Waystations {
+    /// System → the resources your waystation there collects.
+    collects: BTreeMap<u64, BTreeSet<String>>,
+    /// Systems where you may build a megastructure that needs a wayline: a waystation of yours
+    /// joined to one of level 2 or more.
+    build: BTreeSet<u64>,
+}
+
+impl Waystations {
+    fn of(starbases: &[Starbase], techs: &BTreeSet<&str>, w: &WorldDefs) -> Waystations {
+        let has = |k: &str, v: &str| match k {
+            "always" => Some(v == "yes"),
+            "has_technology" => Some(techs.contains(v)),
+            _ => None,
+        };
+        let level = |s: &Starbase| -> u32 {
+            (s.level.as_deref())
+                .and_then(|l| level_in(l, "starbase_level_waystation_"))
+                .unwrap_or(0)
+        };
+        let mine: Vec<(&Starbase, u64)> = (starbases.iter())
+            .filter(|s| level(s) > 0)
+            .filter_map(|s| Some((s, s.system.as_ref()?.id.0)))
+            .collect();
+        let big: BTreeSet<u64> = (mine.iter())
+            .filter(|(s, _)| level(s) >= 2)
+            .filter_map(|(s, _)| s.network)
+            .collect();
+        let mut out = Waystations::default();
+        for (s, sys) in mine {
+            let e = out.collects.entry(sys).or_default();
+            for takes in s.modules.iter().filter_map(|m| w.station_collects.get(m)) {
+                e.extend(
+                    (takes.iter())
+                        .filter(|(_, c)| eval3(c, &has) == Some(true))
+                        .map(|(r, _)| r.clone()),
+                );
+            }
+            if level(s) >= 2 || s.network.is_some_and(|n| big.contains(&n)) {
+                out.build.insert(sys);
+            }
+        }
+        out
+    }
+
+    fn takes(&self, sys: u64, res: &str) -> bool {
+        self.collects.get(&sys).is_some_and(|r| r.contains(res))
+    }
+}
+
+/// System → the resources a nomad's waystation there collects from its deposits.
+pub fn waystation_collects(snap: &Snapshot, w: &WorldDefs) -> BTreeMap<u64, BTreeSet<String>> {
+    let techs = (snap.research.researched.iter())
+        .map(|t| t.tech.as_str())
+        .collect();
+    Waystations::of(&snap.starbases, &techs, w).collects
 }
 
 /// What one stage makes at a place: monthly amounts, and the process it runs (if it has a choice).
@@ -1342,7 +1411,28 @@ pub fn megastructures(snap: &Snapshot, game: &GameData) -> Megastructures {
         .get(..4)
         .and_then(|y| y.parse().ok())
         .unwrap_or(2200);
-    let body_by_id: BTreeMap<u64, &Body> = snap.territory.iter().map(|b| (b.id.0, b)).collect();
+    let nomad = snap.empire.nomadic;
+    let ways = if nomad {
+        let techs = (snap.research.researched.iter())
+            .map(|t| t.tech.as_str())
+            .collect();
+        Waystations::of(&snap.starbases, &techs, w)
+    } else {
+        Waystations::default()
+    };
+    // the bodies you can work: inside your borders or, for a nomad, around your waystations
+    // and megastructures
+    let here: Vec<&Body> = if nomad {
+        let at: BTreeSet<u64> = (ways.collects.keys().copied())
+            .chain((snap.megastructures.iter()).filter_map(|m| m.system.as_ref().map(|s| s.id.0)))
+            .collect();
+        (snap.galaxy_bodies.iter())
+            .filter(|b| b.system.as_ref().is_some_and(|s| at.contains(&s.id.0)))
+            .collect()
+    } else {
+        snap.territory.iter().collect()
+    };
+    let body_by_id: BTreeMap<u64, &Body> = here.iter().map(|b| (b.id.0, *b)).collect();
 
     // ---- mining and research stations, as the game works them out (checked against the
     // save's own income): a deposit makes its amount × (1 + your empire's station bonus +
@@ -1381,7 +1471,14 @@ pub fn megastructures(snap: &Snapshot, game: &GameData) -> Megastructures {
         .collect();
     // a megastructure works its own planet's deposits (use_planet_resource), other bodies need a station
     let me = snap.player.country.0;
-    let worked = |b: &Body| (b.has_station || hosts.contains(&b.id.0)) && b.controller == Some(me);
+    let worked = |b: &Body| {
+        if nomad {
+            return hosts.contains(&b.id.0);
+        }
+        (b.has_station || hosts.contains(&b.id.0)) && b.controller == Some(me)
+    };
+    // a nomad's waystation takes the rest of what a deposit makes
+    let stored = |b: &Body, res: &str| nomad && !worked(b) && ways.takes(sys_id(b), res);
     // smelting process of each system's Arc Furnace: minerals, balanced, alloys, obsessional_directive
     let mode_suffix = |oc: &str| {
         oc.strip_prefix("overclock_arc_furnace_")
@@ -1417,7 +1514,7 @@ pub fn megastructures(snap: &Snapshot, game: &GameData) -> Megastructures {
         BTreeMap::new(),
         BTreeMap::new(),
     );
-    for b in snap.territory.iter().filter(|b| worked(b)) {
+    for b in here.iter().filter(|b| worked(b)) {
         let mode = furnace_mode.get(&sys_id(b)).map(String::as_str);
         for def in b
             .deposits
@@ -1575,14 +1672,12 @@ pub fn megastructures(snap: &Snapshot, game: &GameData) -> Megastructures {
         for b in bodies {
             nb += 1;
             let here = worked(b) || host == Some(b.id.0);
-            if here {
+            let gets = |k: &str| here || assume || stored(b, k);
+            if here || dep.produces.keys().any(|k| stored(b, k)) {
                 ns += 1;
             }
-            if !(here || assume) {
-                continue;
-            }
             let other = bonus_of(b, false, None) - bonus_of(b, false, Some("orbital_arc_furnace"));
-            for (k, v) in amounts(dep, md) {
+            for (k, v) in amounts(dep, md).into_iter().filter(|(k, _)| gets(k)) {
                 let full = v * (1.0 + station_bonus(&k) + other + fm);
                 *o.entry(k).or_insert(0.0) += full;
             }
@@ -1593,7 +1688,9 @@ pub fn megastructures(snap: &Snapshot, game: &GameData) -> Megastructures {
                 .filter_map(|d| w.deposits.get(d))
             {
                 if is_station_deposit(def) && !is_research(def) {
-                    add_into(&mut o, &def.produces, fm);
+                    for (k, v) in def.produces.iter().filter(|(k, _)| gets(k)) {
+                        *o.entry(k.clone()).or_insert(0.0) += v * fm;
+                    }
                 }
             }
         }
@@ -1773,10 +1870,13 @@ pub fn megastructures(snap: &Snapshot, game: &GameData) -> Megastructures {
         let mut next_mode: Option<String> = None;
         let (mut f_bodies, mut f_stations) = (None, None);
         let mut idle_out: BTreeMap<String, f64> = BTreeMap::new();
+        let mut stored_out: BTreeMap<String, f64> = BTreeMap::new();
         if fam == "orbital_arc_furnace" {
             let sys = m.system.as_ref().map(|s| s.id.0).unwrap_or(0);
             let fmode = mode.as_deref().and_then(mode_suffix);
-            let in_sys: Vec<&Body> = snap.territory.iter().filter(|b| sys_id(b) == sys).collect();
+            let in_sys: Vec<&Body> = (here.iter().copied())
+                .filter(|b| sys_id(b) == sys)
+                .collect();
             let has_furnace = |b: &Body| b.deposits.iter().any(|d| d.starts_with("d_arc_furnace"));
             let (mut working, mut idle) = (0, 0);
             let mut idle_gain: BTreeMap<String, f64> = BTreeMap::new();
@@ -1785,7 +1885,11 @@ pub fn megastructures(snap: &Snapshot, game: &GameData) -> Megastructures {
                 let fm = bonus_of(b, false, Some("orbital_arc_furnace"));
                 let all = bonus_of(b, false, None);
                 let here = worked(b);
-                if here {
+                let collected = (b.deposits.iter())
+                    .filter(|d| d.starts_with("d_arc_furnace"))
+                    .filter_map(|d| w.deposits.get(d))
+                    .any(|d| amounts(d, fmode.as_deref()).keys().any(|k| stored(b, k)));
+                if here || collected {
                     working += 1
                 } else {
                     idle += 1
@@ -1804,6 +1908,11 @@ pub fn megastructures(snap: &Snapshot, game: &GameData) -> Megastructures {
                     }
                     for (k, v) in &a {
                         let full = v * (1.0 + station_bonus(k) + all);
+                        if stored(b, k) {
+                            let v = if furnace { full } else { v * fm };
+                            *stored_out.entry(k.clone()).or_insert(0.0) += v;
+                            continue;
+                        }
                         match (here, furnace) {
                             // its own deposit, with every bonus that applies there
                             (true, true) => *deposit_output.entry(k.clone()).or_insert(0.0) += full,
@@ -1830,7 +1939,8 @@ pub fn megastructures(snap: &Snapshot, game: &GameData) -> Megastructures {
                 ) {
                     let gain_for = |md: Option<&str>| -> BTreeMap<String, f64> {
                         let mut g = BTreeMap::new();
-                        for b in in_sys.iter().filter(|b| has_furnace(b) && worked(b)) {
+                        for b in in_sys.iter().filter(|b| has_furnace(b)) {
+                            let gets = |k: &str| worked(b) || stored(b, k);
                             let all = bonus_of(b, false, None);
                             for d in &b.deposits {
                                 let Some(def) = w.deposits.get(d) else {
@@ -1840,16 +1950,23 @@ pub fn megastructures(snap: &Snapshot, game: &GameData) -> Megastructures {
                                     continue;
                                 }
                                 if d.starts_with("d_arc_furnace") {
-                                    for (k, v) in amounts(nd, md) {
+                                    for (k, v) in
+                                        amounts(nd, md).into_iter().filter(|(k, _)| gets(k))
+                                    {
                                         *g.entry(k.clone()).or_insert(0.0) +=
                                             v * (1.0 + station_bonus(&k) + all - fc + fnx);
                                     }
-                                    for (k, v) in amounts(cd, fmode.as_deref()) {
+                                    for (k, v) in amounts(cd, fmode.as_deref())
+                                        .into_iter()
+                                        .filter(|(k, _)| gets(k))
+                                    {
                                         *g.entry(k.clone()).or_insert(0.0) -=
                                             v * (1.0 + station_bonus(&k) + all);
                                     }
                                 } else {
-                                    add_into(&mut g, &amounts(def, fmode.as_deref()), fnx - fc);
+                                    let mut a = amounts(def, fmode.as_deref());
+                                    a.retain(|k, _| gets(k));
+                                    add_into(&mut g, &a, fnx - fc);
                                 }
                             }
                         }
@@ -1878,7 +1995,9 @@ pub fn megastructures(snap: &Snapshot, game: &GameData) -> Megastructures {
                 } else {
                     String::new()
                 };
-                let idle_txt = if idle > 0 {
+                let idle_txt = if nomad {
+                    String::new()
+                } else if idle > 0 {
                     format!(" {idle} more bodies there have a furnace deposit but no mining station: stations on them would add {} a month.", amounts_text(game, &idle_gain))
                 } else {
                     String::new()
@@ -1888,10 +2007,20 @@ pub fn megastructures(snap: &Snapshot, game: &GameData) -> Megastructures {
                     .find(|b| has_furnace(b))
                     .map(|b| bonus_of(b, false, Some("orbital_arc_furnace")))
                     .unwrap_or(0.0);
-                deposit_note = Some(format!(
-                    "Gives every body in its system that is not a star, a habitable world or a research site a furnace deposit, and +{}% output for the mining station there. {working} of them have a station.{idle_txt}{bonus_txt}",
+                let gives = format!(
+                    "Gives every body in its system that is not a star, a habitable world or a research site a furnace deposit, and +{}% output for",
                     num_text(fm * 100.0)
-                ));
+                );
+                deposit_note = Some(if nomad {
+                    let way = match (ways.collects.contains_key(&sys), stored_out.is_empty()) {
+                        (true, false) => format!("Your waystation there collects about {} a month from the other bodies into its stockpile, whoever has mining stations on them. That is worked out from the game's rules, before the 25% it loses in another empire's system without a Wayline Pact, and it reaches you when a ship collects it.", amounts_text(game, &stored_out)),
+                        (true, true) => format!("Your waystation there has no module that collects it: a Mining Array would bring in about {} a month.", amounts_text(game, &idle_gain)),
+                        _ => format!("You have no waystation there to collect it: one with a Mining Array would bring in about {} a month.", amounts_text(game, &idle_gain)),
+                    };
+                    format!("{gives} what is collected there. The body it stands on pays straight to you, in the monthly figures. {way}")
+                } else {
+                    format!("{gives} the mining station there. {working} of them have a station.{idle_txt}{bonus_txt}")
+                });
             }
         }
         let upgrade = state.and_then(|s| {
@@ -1919,9 +2048,7 @@ pub fn megastructures(snap: &Snapshot, game: &GameData) -> Megastructures {
             }
             ("orbital_arc_furnace", _) => {
                 let sys = m.system.as_ref().map(|s| s.id.0).unwrap_or(0);
-                let bodies: Vec<&Body> = snap
-                    .territory
-                    .iter()
+                let bodies: Vec<&Body> = (here.iter().copied())
                     .filter(|b| {
                         sys_id(b) == sys
                             && b.deposits.iter().any(|d| d.starts_with("d_arc_furnace"))
@@ -1945,6 +2072,9 @@ pub fn megastructures(snap: &Snapshot, game: &GameData) -> Megastructures {
         // ---- what it is worth
         let mut out_map = deposit_output.clone();
         add_into(&mut out_map, &def.produces, 1.0);
+        // what the monthly figures have in them, and with what a waystation stores
+        let paid = out_map.clone();
+        add_into(&mut out_map, &stored_out, 1.0);
         let (ov, untradable) = market(&prices, &out_map);
         let upkeep_now = scaled(stage_upkeep(&m.kind, mode.as_deref()));
         let (uv, _) = market(&prices, &upkeep_now);
@@ -1957,14 +2087,23 @@ pub fn megastructures(snap: &Snapshot, game: &GameData) -> Megastructures {
             format!("{} upkeep", amounts_text(game, &upkeep_now))
         };
         let (verdict, cls, multiple) = if has_out {
-            reasons.push(format!(
-                "Gives {} a month for {}.",
-                amounts_text(game, &out_map),
-                upkeep_txt
-            ));
-            let shares: Vec<String> = out_map
+            reasons.push(if stored_out.is_empty() {
+                format!(
+                    "Gives {} a month for {}.",
+                    amounts_text(game, &out_map),
+                    upkeep_txt
+                )
+            } else {
+                format!(
+                    "Gives {} a month straight to you and about {} into your waystation there, for {}.",
+                    amounts_text(game, &paid),
+                    amounts_text(game, &stored_out),
+                    upkeep_txt
+                )
+            });
+            let shares: Vec<String> = paid
                 .iter()
-                .filter(|(_, v)| **v > 0.0)
+                .filter(|(_, v)| **v > 0.0 && stored_out.is_empty())
                 .filter_map(|(k, v)| pct_of(*v, income.get(k).copied()).map(|p| (k, p)))
                 .filter(|(_, p)| *p >= 0.5)
                 .map(|(k, p)| {
@@ -1978,9 +2117,9 @@ pub fn megastructures(snap: &Snapshot, game: &GameData) -> Megastructures {
             if !shares.is_empty() {
                 reasons.push(format!("That is {}.", shares.join(" and ")));
             }
-            shares_out = out_map
+            shares_out = paid
                 .iter()
-                .filter(|(_, v)| **v > 0.0)
+                .filter(|(_, v)| **v > 0.0 && stored_out.is_empty())
                 .filter_map(|(k, v)| pct_of(*v, income.get(k).copied()).map(|p| (k.clone(), p)))
                 .filter(|(_, p)| *p >= 0.5)
                 .collect();
@@ -2159,6 +2298,7 @@ pub fn megastructures(snap: &Snapshot, game: &GameData) -> Megastructures {
             bodies: f_bodies,
             stations: f_stations,
             idle_gain: idle_out,
+            stored: stored_out,
             shares: shares_out,
         });
     }
@@ -2190,7 +2330,12 @@ pub fn megastructures(snap: &Snapshot, game: &GameData) -> Megastructures {
         by_sys.entry(sys_of(b)).or_default().push(b);
     }
     let in_sys = |sys: u64| -> &[&Body] { by_sys.get(&sys).map(|v| v.as_slice()).unwrap_or(&[]) };
-    let my_systems: BTreeSet<u64> = snap.territory.iter().map(sys_of).collect();
+    // a nomad builds on their waylines instead
+    let my_systems: BTreeSet<u64> = if nomad {
+        ways.build.clone()
+    } else {
+        snap.territory.iter().map(sys_of).collect()
+    };
     // neighbours: empires whose borders touch yours (`relation.borders`)
     let neighbours: BTreeSet<u64> = snap
         .diplomacy
@@ -2367,6 +2512,10 @@ pub fn megastructures(snap: &Snapshot, game: &GameData) -> Megastructures {
             continue;
         }
         let first = &defs[&chain[0]];
+        // most of them need a system inside your borders, which nomads never have
+        if nomad && first.settled_only {
+            continue;
+        }
         // the game's own `potential`: some are not in this game at all (a DLC replaced them), some
         // need an ascension perk first
         let gate = first.potential.as_ref().map(|p| ev.eval(p));
@@ -2447,6 +2596,16 @@ pub fn megastructures(snap: &Snapshot, game: &GameData) -> Megastructures {
                     )
                 },
                 met: Some(met),
+            });
+        }
+        if nomad && first.needs_wayline && ways.build.is_empty() {
+            techs_req.push(Requirement {
+                kind: "Waystation".into(),
+                name: format!(
+                    "a waystation joined to a {}",
+                    n.starbase_level("starbase_level_waystation_2").name
+                ),
+                met: Some(false),
             });
         }
         let mut perk_names: Vec<String> = Vec::new();
@@ -2546,7 +2705,7 @@ pub fn megastructures(snap: &Snapshot, game: &GameData) -> Megastructures {
                 let site = MegaSite {
                     system: sys_label(b),
                     body: body_label(b),
-                    owner: if z == 0 {
+                    owner: if z == 0 && !nomad {
                         None
                     } else {
                         b.system_owner.and_then(|o| owner_name.get(&o).cloned())
@@ -2605,6 +2764,7 @@ pub fn megastructures(snap: &Snapshot, game: &GameData) -> Megastructures {
             "black_hole" => "A black hole in a system with no habitable planet and no other megastructure",
             "neutron" => "A neutron star or pulsar in a system with no other megastructure",
             "ring" => "A star in a system with no habitable planet, at least one other body and no other megastructure",
+            _ if nomad => "Any system on a wayline with a Wayport, without another megastructure",
             _ => "Any of your systems without another megastructure",
         };
         let alloy_months = cost.get("alloys").and_then(|a| alloy_income.map(|i| a / i));
@@ -2647,6 +2807,7 @@ pub fn megastructures(snap: &Snapshot, game: &GameData) -> Megastructures {
         let potential_note = best_yours.map(|sb| {
             let process = top.and_then(|r| r.process.as_ref()).map(|p| format!(" in the {p} process")).unwrap_or_default();
             let bodies = match (sb.bodies, sb.stations) {
+                (Some(nb), Some(_)) if nomad => format!(": {nb} bodies there get a furnace deposit, and a waystation with a Mining Array collects them"),
                 (Some(nb), Some(ns)) => format!(": {nb} bodies there get a furnace deposit, {ns} of them have a mining station now"),
                 _ => String::new(),
             };
@@ -2741,7 +2902,14 @@ pub fn megastructures(snap: &Snapshot, game: &GameData) -> Megastructures {
                 num_text(cap.map(|c| c.0).unwrap_or(0.0))
             ))
         } else if sites == Some(0) {
-            Some("No site in your systems".into())
+            Some(
+                if nomad {
+                    "No site on your waylines"
+                } else {
+                    "No site in your systems"
+                }
+                .into(),
+            )
         } else {
             None
         };
@@ -3090,4 +3258,68 @@ fn judge(
         _ => "Situational",
     };
     (verdict.to_string(), r)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use stellaris_core::ids::{StarbaseId, SystemId};
+    use stellaris_save::model::SystemRef;
+
+    #[test]
+    fn a_waystation_collects_by_its_modules_and_builds_by_its_wayline() {
+        let always = |v: &str| Cond::Leaf {
+            key: "always".into(),
+            op: "=".into(),
+            value: v.into(),
+        };
+        let tech = Cond::Leaf {
+            key: "has_technology".into(),
+            op: "=".into(),
+            value: "tech_x".into(),
+        };
+        let mut w = WorldDefs::default();
+        w.station_collects.insert(
+            "mining".into(),
+            BTreeMap::from([("minerals".into(), always("yes"))]),
+        );
+        w.station_collects.insert(
+            "refinery".into(),
+            BTreeMap::from([("rare_crystals".into(), tech)]),
+        );
+        let way = |id, sys, level: &str, modules: &[&str], network| Starbase {
+            id: StarbaseId(id),
+            system: Some(SystemRef {
+                id: SystemId(sys),
+                name: None,
+            }),
+            level: Some(format!("starbase_level_{level}")),
+            starbase_type: None,
+            modules: modules.iter().map(|m| m.to_string()).collect(),
+            buildings: Vec::new(),
+            station_ship: None,
+            defense_platforms: 0,
+            defense_platform_power: 0.0,
+            construction: Vec::new(),
+            stock: BTreeMap::new(),
+            fill: None,
+            network,
+        };
+        let bases = [
+            way(1, 10, "waystation_1", &["mining", "refinery"], Some(0)),
+            way(2, 11, "waystation_2", &[], Some(0)),
+            way(3, 12, "waystation_1", &["mining"], Some(1)),
+            way(4, 13, "civilian_arkship_1", &["mining"], None),
+        ];
+        let out = Waystations::of(&bases, &BTreeSet::new(), &w);
+        assert!(out.takes(10, "minerals") && !out.takes(10, "rare_crystals"));
+        assert!(!out.takes(11, "minerals") && !out.takes(13, "minerals"));
+        assert_eq!(
+            out.build,
+            BTreeSet::from([10, 11]),
+            "joined to a level 2 one"
+        );
+        let out = Waystations::of(&bases, &BTreeSet::from(["tech_x"]), &w);
+        assert!(out.takes(10, "rare_crystals"), "once its tech is known");
+    }
 }

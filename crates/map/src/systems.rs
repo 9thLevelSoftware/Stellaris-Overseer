@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 use stellaris_export::report::Names;
 use stellaris_save::extract::galaxy::EMPIRE_TYPES;
-use stellaris_save::extract::territory::guest_station;
+use stellaris_save::extract::territory::{guest_station, nomad_station};
 use stellaris_save::model::Body;
 
 use crate::Ctx;
@@ -60,6 +60,9 @@ pub struct SystemInfo {
     /// Orbital deposits: [all of them, worked by a station].
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub dep: BTreeMap<String, [f64; 2]>,
+    /// Of those, what your waystation there collects, whoever else has stations on them (nomads).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub way: Vec<String>,
     /// `out` at today's market prices.
     pub w: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -349,6 +352,12 @@ pub fn system_info(cx: &Ctx) -> BTreeMap<u64, SystemInfo> {
         .map(|b| (b.id.0, b))
         .collect();
 
+    let collects = if cx.nomadic() {
+        stellaris_export::world::waystation_collects(cx.snap, w)
+    } else {
+        BTreeMap::new()
+    };
+
     let mut out: BTreeMap<u64, SystemInfo> = BTreeMap::new();
     for s in &g.systems {
         let owner = cx.sys_owner.get(&s.id).copied();
@@ -437,6 +446,9 @@ pub fn system_info(cx: &Ctx) -> BTreeMap<u64, SystemInfo> {
                 ft: (feats > 0 && col.is_none()).then_some(feats),
             });
         }
+        if let Some(c) = collects.get(&s.id) {
+            x.way = x.dep.keys().filter(|r| c.contains(*r)).cloned().collect();
+        }
         // what it makes: colonies (before upkeep) and worked deposits, with your station bonus in your space
         let ours = owner == Some(cx.me);
         for (r, [_, held]) in &x.dep {
@@ -495,6 +507,10 @@ pub fn system_info(cx: &Ctx) -> BTreeMap<u64, SystemInfo> {
         };
         let Some(x) = out.get_mut(&s) else { continue };
         let level = sb.level.clone().unwrap_or_default();
+        // waystations and arkships stand in systems nomads don't own: they have a list of their own
+        if nomad_station(Some(&level)) {
+            continue;
+        }
         // an enclave's or the voidworms' station beside an empire's own doesn't stand for the system
         if x.sb.is_some() && guest_station(Some(&level)) {
             continue;

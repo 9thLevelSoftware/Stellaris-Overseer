@@ -448,7 +448,11 @@ pub fn capitals(cx: &Ctx) -> BTreeMap<u64, u64> {
             .and_then(|p| cx.g.planet_system.get(&p).copied())
             .filter(|s| holds(*s))
             .or(c.starting_system.filter(|s| holds(*s)))
-            .or_else(|| biggest.get(id).map(|x| x.1).filter(|s| holds(*s)));
+            .or_else(|| biggest.get(id).map(|x| x.1).filter(|s| holds(*s)))
+            // a nomad's capital is an arkship, wherever that is now
+            .or(c
+                .ark_system
+                .filter(|s| *id == cx.me || cx.fog.is_none_or(|f| f.sees_station(*id, *s))));
         if let Some(s) = got {
             out.insert(*id, s);
         }
@@ -477,6 +481,7 @@ pub fn etype(c: Option<&GCountry>) -> Option<String> {
         "dormant_marauders" | "ruined_marauders" => "Marauders".into(),
         "awakened_marauders" => "The Great Khan".into(),
         "caravaneer_home" => "Caravaneers · traders".into(),
+        _ if c.nomadic => "Nomads".into(),
         _ => return None,
     })
 }

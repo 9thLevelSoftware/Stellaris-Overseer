@@ -85,6 +85,9 @@ pub struct EmpireHeader {
     pub ethics: Vec<String>,
     pub civics: Vec<String>,
     pub origin: Option<String>,
+    /// `is_nomadic=yes`: it owns no systems and lives on arkships. Settled empires lack it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub nomadic: bool,
     pub government: Option<String>,
     pub authority: Option<String>,
     pub capital: Option<ColonyId>,
@@ -151,6 +154,7 @@ pub fn empire_header(country_id: CountryId, c: &Block) -> EmpireHeader {
             .map(|b| b.items_str().into_iter().map(String::from).collect())
             .unwrap_or_default(),
         origin: gov.and_then(|g| g.string("origin")),
+        nomadic: c.str("is_nomadic") == Some("yes"),
         government: gov.and_then(|g| g.string("type")),
         authority: gov.and_then(|g| g.string("authority")),
         capital: c.u64("capital").map(ColonyId).and_then(ColonyId::some),

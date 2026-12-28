@@ -111,16 +111,19 @@ pub enum Tri {
     Unknown,
 }
 
-/// Whether an empire is nomadic, told from its techs; None when it has neither.
+/// Whether an empire is nomadic. `said` is the save's own word (`is_nomadic=yes` in the
+/// country); a save without it has settled empires, or doesn't say, so the techs decide
+/// then, and None when it has neither.
 ///
-/// `is_nomadic` is an engine trigger and the save has no field for it, but the game starts
-/// every settled empire with `tech_starbase_1` and every nomadic one with `tech_waystation_1`
-/// (each has `is_nomadic` in its `starting_potential`), and gives a nomadic empire that
-/// settles the starbase tech as well (`common/scripted_effects/nomads_effects.txt`). The
-/// country type `nomad` is not it: that is the wandering traders, and playable nomads are
-/// `default` like everyone else.
-pub fn nomadic(has_tech: impl Fn(&str) -> bool) -> Option<bool> {
-    if has_tech("tech_starbase_1") {
+/// The game starts every settled empire with `tech_starbase_1` and every nomadic one with
+/// `tech_waystation_1` (each has `is_nomadic` in its `starting_potential`), and gives a
+/// nomadic empire that settles the starbase tech as well
+/// (`common/scripted_effects/nomads_effects.txt`). The country type `nomad` is not it: that
+/// is the wandering traders, and playable nomads are `default` like everyone else.
+pub fn nomadic(said: bool, has_tech: impl Fn(&str) -> bool) -> Option<bool> {
+    if said {
+        Some(true)
+    } else if has_tech("tech_starbase_1") {
         Some(false)
     } else if has_tech("tech_waystation_1") {
         Some(true)
@@ -209,6 +212,8 @@ pub struct Facts {
     pub global_flags: BTreeSet<String>,
     pub policy_flags: BTreeSet<String>,
     pub country_type: Option<String>,
+    /// The save says it is nomadic (see [`nomadic`]).
+    pub nomadic: bool,
     pub dlcs: DlcFacts,
     /// `key = yes/no` conditions known to hold because a tech whose
     /// `potential` requires them is currently offered or already researched.
@@ -386,7 +391,7 @@ impl<'a> Evaluator<'a> {
             "has_global_flag" => self.set_has(&f.global_flags, value),
             "has_policy_flag" => self.set_has(&f.policy_flags, value),
             "is_country_type" => self.opt_is(&f.country_type, value, ""),
-            "is_nomadic" => match (nomadic(|t| f.technologies.contains(t)), value) {
+            "is_nomadic" => match (nomadic(f.nomadic, |t| f.technologies.contains(t)), value) {
                 (Some(n), "yes") => Tri::from(n),
                 (Some(n), "no") => Tri::from(!n),
                 _ => self.evidence_value(key, value),

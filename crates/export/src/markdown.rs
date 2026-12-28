@@ -500,23 +500,66 @@ pub fn render(r: &Report, cfg: &ExportConfig) -> String {
     }
 
     if let Some(sb) = &r.starbases {
-        let _ = writeln!(
-            o,
-            "## Starbases ({} upgraded, {} outposts)",
-            sb.starbases.iter().filter(|s| !s.is_outpost).count(),
-            sb.outpost_count
-        );
+        let of = |kind| {
+            sb.starbases
+                .iter()
+                .filter(|s| s.nomad == Some(kind))
+                .count()
+        };
+        let (arks, ways) = (of("ark"), of("way"));
+        // what a nomad's waystations hold, by starbase
+        let stock = |s: &crate::report::StarbaseRow| {
+            let e = r.economy.as_ref()?;
+            let w = e.waystations.as_ref()?;
+            let row = w.stations.iter().find(|x| x.id == s.id)?;
+            Some(format!(
+                "{}{}",
+                stock_text(e, &f, &row.stock),
+                if row.fill.is_some_and(|x| x >= 1.0) {
+                    " (full)"
+                } else {
+                    ""
+                }
+            ))
+        };
+        let holds = ways > 0 && r.economy.as_ref().is_some_and(|e| e.waystations.is_some());
+        if arks + ways > 0 {
+            let _ = writeln!(
+                o,
+                "## Starbases ({arks} on arkships, {ways} waystations{})",
+                match sb.starbases.len() - arks - ways + sb.outpost_systems.len() {
+                    0 => String::new(),
+                    n => format!(", {n} others"),
+                }
+            );
+        } else {
+            let _ = writeln!(
+                o,
+                "## Starbases ({} upgraded, {} outposts)",
+                sb.starbases.iter().filter(|s| !s.is_outpost).count(),
+                sb.outpost_count
+            );
+        }
         let _ = writeln!(o);
         if !sb.starbases.is_empty() {
             let _ = writeln!(
                 o,
-                "| System | Level | Modules | Buildings | Defense platforms |"
+                "| System | Level | Modules | Buildings | Defense platforms |{}",
+                if holds {
+                    " Waiting to be collected |"
+                } else {
+                    ""
+                }
             );
-            let _ = writeln!(o, "|---|---|---|---|---:|");
+            let _ = writeln!(
+                o,
+                "|---|---|---|---|---:|{}",
+                if holds { "---|" } else { "" }
+            );
             for s in &sb.starbases {
                 let _ = writeln!(
                     o,
-                    "| {} | {} | {} | {} | {} |",
+                    "| {} | {} | {} | {} | {} |{}",
                     cell(s.system.as_deref().unwrap_or(NOT_FOUND)),
                     s.level
                         .as_ref()
@@ -524,7 +567,12 @@ pub fn render(r: &Report, cfg: &ExportConfig) -> String {
                         .unwrap_or_else(|| NOT_FOUND.into()),
                     names(&s.modules),
                     names(&s.buildings),
-                    s.defense_platforms
+                    s.defense_platforms,
+                    if holds {
+                        format!(" {} |", stock(s).unwrap_or_else(|| "-".into()))
+                    } else {
+                        String::new()
+                    }
                 );
             }
             let _ = writeln!(o);
@@ -943,6 +991,15 @@ fn render_economy(
             f.opt(e.starbase_capacity_used),
             f.opt(e.starbase_capacity_max)
         );
+        if let Some(w) = &e.waystations {
+            let _ = writeln!(
+                o,
+                "- Waystations: {}, {} of them full. Waiting to be collected: {} (kept out of the monthly income; an arkship or logistic ship has to pick it up)",
+                w.count,
+                w.full,
+                stock_text(e, f, &w.total)
+            );
+        }
         if !e.orbital_stations.is_empty() {
             let parts: Vec<String> = e
                 .orbital_stations
@@ -1175,6 +1232,23 @@ fn render_economy(
 }
 
 /// Resource keys in the usual display order, then any others alphabetically.
+/// "1000 Minerals, 505.5 Alloys", the most first.
+fn stock_text(e: &EconomySection, f: &Fmt, m: &ResourceMap) -> String {
+    let mut v: Vec<(&String, &f64)> = m.iter().filter(|(_, x)| **x >= 0.05).collect();
+    v.sort_by(|a, b| b.1.total_cmp(a.1));
+    if v.is_empty() {
+        return "nothing".into();
+    }
+    let name = |k: &str| match e.resources.iter().find(|r| r.key == k) {
+        Some(r) => r.name.clone(),
+        None => k.replace('_', " "),
+    };
+    v.iter()
+        .map(|(k, x)| format!("{} {}", f.n(**x), name(k)))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 fn ordered_keys<'a>(maps: impl Iterator<Item = &'a ResourceMap>) -> Vec<String> {
     let mut all: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     for m in maps {

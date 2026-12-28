@@ -53,6 +53,44 @@ pub struct MegastructureDef {
     /// The whole `potential` block, for checking against an empire (DLCs, perks...).
     #[serde(default)]
     pub potential: Option<crate::cond::Cond>,
+    /// `possible` asks for a system inside your borders without an exception for nomads, who
+    /// have none: they can't build it.
+    #[serde(default)]
+    pub settled_only: bool,
+    /// Nomads build it where they have a waystation on a wayline with one of level 2 or more
+    /// (`megastructures/system_ownership_or_waystation_check`).
+    #[serde(default)]
+    pub needs_wayline: bool,
+}
+
+/// Whether a `possible` block needs `is_inside_border` for nomads too. The game guards it with
+/// `if = { limit = { from = { is_nomadic = no } } ... }` where they have another way.
+fn needs_borders(b: &stellaris_core::clausewitz::Block) -> bool {
+    b.fields.iter().any(|f| {
+        if f.key == "is_inside_border" {
+            return true;
+        }
+        let Some(inner) = f.value.as_block() else {
+            return false;
+        };
+        let settled = f.key == "if"
+            && (inner.block("limit").and_then(|l| l.block("from")))
+                .and_then(|x| x.str("is_nomadic"))
+                == Some("no");
+        !settled && needs_borders(inner)
+    })
+}
+
+/// Whether a block, or one inside it, asks for the nomads' own waystation on a wayline.
+fn wants_wayline(b: &stellaris_core::clausewitz::Block) -> bool {
+    b.fields.iter().any(|f| {
+        f.key == "any_starbase_in_network"
+            || (f.key == "inline_script"
+                && f.value
+                    .as_str()
+                    .is_some_and(|v| v.ends_with("system_ownership_or_waystation_check")))
+            || f.value.as_block().is_some_and(wants_wayline)
+    })
 }
 
 /// True for a `cost`/`produces`/`upkeep` block that applies to an empire
@@ -207,6 +245,8 @@ impl Defs {
                         scripted_only,
                         potential_any,
                         potential: b.block("potential").map(crate::cond::Cond::from_block),
+                        settled_only: b.block("possible").is_some_and(needs_borders),
+                        needs_wayline: b.block("possible").is_some_and(wants_wayline),
                     },
                 );
             }
@@ -242,5 +282,30 @@ impl Defs {
             .iter()
             .find(|(_, c)| c.all().any(|t| t == tradition))
             .map(|(k, _)| k.as_str())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use stellaris_core::clausewitz::parse_document;
+
+    #[test]
+    fn what_nomads_can_build() {
+        let settled = parse_document(
+            b"exists = starbase custom_tooltip = { fail_text = x is_inside_border = from }",
+        )
+        .unwrap();
+        assert!(needs_borders(&settled) && !wants_wayline(&settled));
+        let guarded = parse_document(
+            b"if = { limit = { from = { is_nomadic = no } } custom_tooltip = { is_inside_border = from } } \
+              else = { any_starbase_in_system = { any_starbase_in_network = { has_starbase_size >= starbase_waystation_2 } } }",
+        )
+        .unwrap();
+        assert!(!needs_borders(&guarded) && wants_wayline(&guarded));
+        let script =
+            parse_document(b"inline_script = megastructures/system_ownership_or_waystation_check")
+                .unwrap();
+        assert!(!needs_borders(&script) && wants_wayline(&script));
     }
 }

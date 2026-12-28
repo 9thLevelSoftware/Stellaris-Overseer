@@ -78,6 +78,7 @@ pub fn empire_facts(snap: &Snapshot) -> Facts {
             .map(|t| t.tech.clone())
             .collect(),
         country_flags: snap.gating.country_flags.iter().cloned().collect(),
+        nomadic: snap.empire.nomadic,
         global_flags: snap.gating.global_flags.iter().cloned().collect(),
         policy_flags: snap.gating.policy_flags.iter().cloned().collect(),
         country_type: snap.gating.country_type.clone(),

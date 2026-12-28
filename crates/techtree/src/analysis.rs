@@ -280,6 +280,7 @@ pub fn facts(snap: &Snapshot, game: &GameData, dlc: &DlcConfig) -> Facts {
         .map(|t| t.tech.clone())
         .collect();
     f.country_flags = snap.gating.country_flags.iter().cloned().collect();
+    f.nomadic = snap.empire.nomadic;
     f.global_flags = snap.gating.global_flags.iter().cloned().collect();
     f.policy_flags = snap.gating.policy_flags.iter().cloned().collect();
     f.country_type = snap.gating.country_type.clone();

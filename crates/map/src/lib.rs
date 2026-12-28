@@ -12,7 +12,7 @@ use stellaris_export::empires::EmpireCard;
 use stellaris_export::Report;
 use stellaris_gamedata::GameData;
 use stellaris_save::extract::galaxy::{GStarbase, Galaxy};
-use stellaris_save::extract::territory::guest_station;
+use stellaris_save::extract::territory::{guest_station, nomad_station};
 use stellaris_save::Snapshot;
 
 pub mod creatures;
@@ -42,6 +42,9 @@ pub struct MapBrief {
     pub board: Vec<threat::BoardCard>,
     pub moves: Vec<threat::Move>,
     pub forts: Vec<threat::FortRow>,
+    /// Nomads' arkships and waystations. They stand in systems without owning them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub nomads: Vec<NomadStation>,
     pub events: Vec<threat::Event>,
     pub timeline: Vec<threat::TimelineRow>,
     pub colonies: Vec<ColonyDot>,
@@ -75,10 +78,34 @@ pub struct MapBrief {
     pub fog: Option<FogOut>,
 }
 
+/// An arkship or a waystation: where nomads are, since they own no systems.
+#[derive(Debug, Serialize)]
+pub struct NomadStation {
+    pub sys: u64,
+    pub o: String,
+    /// `ark` or `way`.
+    pub k: &'static str,
+    /// The arkship's name; waystations are named after their system.
+    pub n: String,
+    pub lvl: String,
+    /// The arkship the government is on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub capital: bool,
+    pub def: f64,
+    /// Yours only: what waits in the waystation, and how full it is.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub stock: BTreeMap<String, f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fill: Option<f64>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct You {
     pub id: String,
     pub name: String,
+    /// You are a nomad: no systems of your own, so nothing to hold or fortify.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub nomadic: bool,
     pub power: f64,
     pub colonies: usize,
     pub pops: f64,
@@ -170,6 +197,65 @@ pub struct ResName {
     pub name: String,
 }
 
+/// System owners: the country holding each system's starbase. An enclave or voidworms with a
+/// station in an empire's system don't own it, and nomads never own one.
+fn system_owners(starbases: &[GStarbase]) -> BTreeMap<u64, u64> {
+    let guest = |sb: &&GStarbase| guest_station(sb.level.as_deref());
+    let nomad = |sb: &&GStarbase| nomad_station(sb.level.as_deref());
+    let mut out = BTreeMap::new();
+    for sb in (starbases.iter().filter(|sb| !guest(sb) && !nomad(sb)))
+        .chain(starbases.iter().filter(guest))
+    {
+        if let (Some(s), Some(o)) = (sb.system, sb.owner) {
+            out.entry(s).or_insert(o);
+        }
+    }
+    out
+}
+
+/// Every arkship and waystation the player can see.
+fn nomad_stations(cx: &Ctx) -> Vec<NomadStation> {
+    let names = stellaris_export::report::Names { game: cx.game };
+    let mine: BTreeMap<u64, &stellaris_save::model::Starbase> =
+        cx.snap.starbases.iter().map(|b| (b.id.0, b)).collect();
+    (cx.g.starbases.iter())
+        .filter(|b| nomad_station(b.level.as_deref()))
+        .filter_map(|b| {
+            let (o, sys) = (b.owner?, b.system?);
+            cx.idx(sys)?;
+            // a waystation stays put; an arkship is only there while your sensors say so
+            if cx.fog.is_some_and(|f| !f.sees_station(o, sys)) {
+                return None;
+            }
+            let level = b.level.as_deref().unwrap_or_default();
+            let ark = level.contains("arkship");
+            let own = mine.get(&b.id).filter(|_| o == cx.me);
+            Some(NomadStation {
+                sys,
+                o: o.to_string(),
+                k: if ark { "ark" } else { "way" },
+                n: match (&b.nomad, ark) {
+                    (Some(n), true) => cx.game.loc.name(n),
+                    _ => cx.sys_name.get(&sys).cloned().unwrap_or_default(),
+                },
+                lvl: names.starbase_level(level).name,
+                capital: b.station.is_some()
+                    && cx.g.countries.get(&o).and_then(|c| c.capital_ark) == b.station,
+                def: b.power.round(),
+                stock: own
+                    .map(|s| {
+                        s.stock
+                            .iter()
+                            .map(|(k, v)| (k.clone(), v.round()))
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                fill: own.and_then(|s| s.fill),
+            })
+        })
+        .collect()
+}
+
 /// Shared lookups every part of the map works from.
 pub struct Ctx<'a> {
     pub g: &'a Galaxy,
@@ -184,11 +270,16 @@ pub struct Ctx<'a> {
     pub sys_name: BTreeMap<u64, String>,
     /// Indices of the player's systems.
     pub mine: BTreeSet<usize>,
+    /// Where the player is: their systems or, for a nomad, where their arkships and
+    /// waystations are. Distances count from here.
+    pub at: BTreeSet<usize>,
+    /// Nomad country → the systems its arkships and waystations are in.
+    pub nomads: BTreeMap<u64, BTreeSet<usize>>,
     /// Player colonies' pops by system index.
     pub pops: BTreeMap<usize, f64>,
     /// Player starbases above outpost level (they carry an FTL inhibitor), by index.
     pub forts: BTreeSet<usize>,
-    /// Jumps from the player's space.
+    /// Jumps from where the player is (`at`).
     pub border_dist: Vec<u32>,
     pub cards: BTreeMap<u64, &'a EmpireCard>,
     pub our_power: f64,
@@ -201,6 +292,10 @@ pub struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
+    /// The map's empire is a nomad living on arkships.
+    pub fn nomadic(&self) -> bool {
+        self.snap.empire.nomadic
+    }
     pub fn name_of(&self, i: usize) -> String {
         self.sys_name
             .get(&self.graph.ids[i])
@@ -251,6 +346,13 @@ impl Ctx<'_> {
             .and_then(|x| x.power)
             .or_else(|| self.g.countries.get(&c).and_then(|x| x.military_power))
             .unwrap_or(0.0)
+    }
+    /// The systems `o` owns or, for a nomad, has an arkship or waystation in.
+    pub fn places_of(&self, o: u64) -> Vec<usize> {
+        match self.nomads.get(&o) {
+            Some(s) => s.iter().copied().collect(),
+            None => self.systems_of(o),
+        }
     }
     pub fn systems_of(&self, o: u64) -> Vec<usize> {
         (0..self.graph.len())
@@ -458,17 +560,8 @@ fn build_from(
     fog: Option<&fog::Fog>,
 ) -> MapBrief {
     let me = snap.player.country.0;
-    // system owners: the country holding each system's starbase. An enclave or voidworms with
-    // a station in an empire's system don't own it
-    let guest = |sb: &&GStarbase| guest_station(sb.level.as_deref());
-    let mut sys_owner: BTreeMap<u64, u64> = BTreeMap::new();
-    for sb in (galaxy.starbases.iter().filter(|sb| !guest(sb)))
-        .chain(galaxy.starbases.iter().filter(guest))
-    {
-        if let (Some(s), Some(o)) = (sb.system, sb.owner) {
-            sys_owner.entry(s).or_insert(o);
-        }
-    }
+    let sys_owner = system_owners(&galaxy.starbases);
+    let nomad = |sb: &&GStarbase| nomad_station(sb.level.as_deref());
     let graph = Graph::new(galaxy, &sys_owner);
     let sys_name: BTreeMap<u64, String> = galaxy
         .systems
@@ -499,13 +592,30 @@ fn build_from(
             *pops.entry(*i).or_default() += c.pops.unwrap_or(0.0);
         }
     }
+    // a nomad's people live on arkships, wherever those are now
+    for p in snap.planets.iter().filter(|p| p.ship.is_some()) {
+        if let Some(&i) = (p.system.as_ref()).and_then(|s| graph.idx.get(&s.id.0)) {
+            *pops.entry(i).or_default() += p.num_pops.unwrap_or(0.0);
+        }
+    }
     let forts: BTreeSet<usize> = galaxy
         .starbases
         .iter()
         .filter(|b| b.owner == Some(me) && b.level.as_deref() != Some("starbase_level_outpost"))
+        .filter(|b| !nomad(b))
         .filter_map(|b| b.system.and_then(|s| graph.idx.get(&s).copied()))
         .collect();
-    let border_dist = graph.distance_from(&mine);
+    let mut nomads: BTreeMap<u64, BTreeSet<usize>> = BTreeMap::new();
+    for sb in galaxy.starbases.iter().filter(nomad) {
+        if let (Some(o), Some(&i)) = (sb.owner, sb.system.and_then(|s| graph.idx.get(&s))) {
+            nomads.entry(o).or_default().insert(i);
+        }
+    }
+    let at = match (mine.is_empty(), nomads.get(&me)) {
+        (true, Some(s)) => s.clone(),
+        _ => mine.clone(),
+    };
+    let border_dist = graph.distance_from(&at);
     let cards: BTreeMap<u64, &EmpireCard> = report
         .empires
         .as_ref()
@@ -543,6 +653,8 @@ fn build_from(
         sys_owner,
         sys_name,
         mine,
+        at,
+        nomads,
         pops,
         forts,
         border_dist,
@@ -611,7 +723,12 @@ fn build_from(
 
     // ---- empires on the map
     let mut empires = BTreeMap::new();
-    for &o in cx.sys_owner.values().collect::<BTreeSet<_>>() {
+    // nomads you can see count as well, although they own nothing on the map
+    let nomads = nomad_stations(&cx);
+    let on_map: BTreeSet<u64> = (cx.sys_owner.values().copied())
+        .chain(nomads.iter().filter_map(|n| n.o.parse().ok()))
+        .collect();
+    for o in on_map {
         let c = galaxy.countries.get(&o);
         let color = c
             .and_then(|c| c.colors.first())
@@ -712,6 +829,10 @@ fn build_from(
                 })
         })
         .map(|(o, _)| *o)
+        // nomads ignore closed borders, except where they were expelled from
+        .filter(|o| {
+            !cx.nomadic() || (galaxy.science.country_flags).contains(&format!("expelled_from_{o}"))
+        })
         .collect();
     let sci = science::science(&cx, &sx, &closed_to_me);
 
@@ -725,6 +846,7 @@ fn build_from(
     let you = You {
         id: me.to_string(),
         name: report.header.empire_name.clone(),
+        nomadic: cx.nomadic(),
         power: cx.our_power.round(),
         colonies: cx.pops.len(),
         pops: cx.pops.values().sum::<f64>().round(),
@@ -772,8 +894,10 @@ fn build_from(
         links,
         nebulae,
         board: th.board,
-        moves: th.moves,
+        // every move is about claiming or holding systems, which nomads can't do
+        moves: if cx.nomadic() { Vec::new() } else { th.moves },
         forts: th.forts,
+        nomads,
         events: th.events,
         timeline: th.timeline,
         colonies,
@@ -814,5 +938,36 @@ fn build_from(
                 })
                 .collect(),
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stations_of_others_do_not_take_a_system() {
+        let sb = |id, system, owner, level: &str| GStarbase {
+            id,
+            system: Some(system),
+            owner: Some(owner),
+            level: Some(format!("starbase_level_{level}")),
+            ..Default::default()
+        };
+        // each lower id is a guest's or a nomad's, which used to win
+        let owners = system_owners(&[
+            sb(1, 10, 9, "waystation_1"),
+            sb(2, 11, 9, "waystation_2"),
+            sb(3, 12, 9, "civilian_arkship_1"),
+            sb(4, 13, 7, "enclave_mindwarden"),
+            sb(5, 14, 7, "enclave_mindwarden"),
+            sb(6, 10, 0, "outpost"),
+            sb(7, 13, 0, "starhold"),
+        ]);
+        assert_eq!(
+            owners,
+            BTreeMap::from([(10, 0), (13, 0), (14, 7)]),
+            "waystations and arkships own nothing; an enclave alone in its system does"
+        );
     }
 }

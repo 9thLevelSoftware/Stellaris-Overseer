@@ -1041,3 +1041,12 @@ html[data-paper=blackout] :where(.map-view) :is(.g-zoom button:hover,.wm-tabs bu
 .g-tip .g-tbl em.g-pw{margin-left:0}
 .g-tip .g-tbx{font:600 11px/1.3 var(--cond);letter-spacing:.04em;color:var(--red-tx)}
 .g-tip .g-tbl ~ .g-cl{margin-top:2px}
+
+/* nomads: their arkships and waystations stand in systems they do not own */
+:where(.map-view) .fort.oth .fb{stroke:var(--ec);stroke-width:2.2}
+
+.map-view .g-nom+.g-nst{margin:4px 0 8px 30px}
+.map-view .g-nomad li{grid-template-columns:18px auto;align-items:start}
+.map-view .g-nomad li>.g-nst,.map-view .g-nomad li>.g-note{grid-column:2;margin:2px 0 3px}
+.map-view .g-nst b{font-size:12.5px}
+.map-view .g-nomad .nf{font-style:normal;color:var(--red-tx)}

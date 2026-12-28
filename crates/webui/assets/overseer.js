@@ -93,9 +93,19 @@
 
     sec++;
     // ---- resources
+    const ways = r.header.nomadic && e.waystations;
     for (const x of e.resources || []) {
       if (RESEARCH.includes(x.key) || x.net == null || x.net >= 0) continue;
       const stock = x.stockpile || 0, act = 'res:' + x.key;
+      // what a nomad's waystations hand over isn't in the monthly figure, so the figure alone is no shortage
+      if (ways) {
+        const wait = ways.total[x.key] || 0, months = stock / -x.net;
+        if (months > 24) continue;
+        const left = stock <= 0 ? 'nothing stored' : `${short(stock)} stored`;
+        if (wait >= 1) push(months <= 6 ? 'warning' : 'info', `${x.name}: collect the ${short(wait)} at your waystations`, `${signed(x.net)} a month without what they hand over, and ${left}`, act, months);
+        else push(stock <= 0 ? 'serious' : months <= 6 ? 'warning' : 'info', `${x.name}: ${signed(x.net)} a month, ${left}`, "None waits at your waystations. What ships bring in isn't in the save's monthly figure", act, months);
+        continue;
+      }
       if (stock <= 0) { push('critical', `${x.name} shortage: ${signed(x.net)} a month, nothing stored`, 'An empty stockpile with negative income hits the whole empire until it is fixed', act, x.net); continue; }
       const months = stock / -x.net;
       if (months <= 24) push(months <= 6 ? 'serious' : 'warning', `${x.name} runs out in ${months < 1 ? 'under a month' : `~${Math.round(months)} months`}`, `${signed(x.net)} a month against ${short(stock)} stored`, act, months);
@@ -120,7 +130,8 @@
     sec++;
     // ---- capacity
     if (e.naval_capacity_max != null && e.naval_capacity_used > e.naval_capacity_max) push('warning', `Over naval capacity: ${num(e.naval_capacity_used, 0)} of ${num(e.naval_capacity_max, 0)}`, 'Every ship over the cap raises fleet upkeep', 'view:military');
-    if (e.starbase_capacity_max != null && e.starbase_capacity_used > e.starbase_capacity_max) push('warning', `Over starbase capacity: ${num(e.starbase_capacity_used, 0)} of ${num(e.starbase_capacity_max, 0)}`, 'Upgraded starbases over the cap cost extra upkeep', 'view:military');
+    if (e.starbase_capacity_max != null && e.starbase_capacity_used > e.starbase_capacity_max) push('warning', `Over starbase capacity: ${num(e.starbase_capacity_used, 0)} of ${num(e.starbase_capacity_max, 0)}`, r.header.nomadic ? 'Waystations over the cap cost extra upkeep' : 'Upgraded starbases over the cap cost extra upkeep', 'view:military');
+    if (ways && ways.full) push('info', `${ways.full === ways.count ? 'All' : ways.full} of your ${ways.count} waystations ${ways.full === 1 ? 'is' : 'are'} full`, 'Whatever is full stops piling up until an arkship or logistic ship collects it', 'view:military');
 
     sec++;
     // ---- colonies: collected per rule, merged into one line when three or more share it

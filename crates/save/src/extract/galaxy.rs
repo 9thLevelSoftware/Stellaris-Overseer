@@ -194,6 +194,11 @@ pub struct GCountry {
     pub personality: Option<String>,
     /// The planet its capital colony is on (`capital` is a colony id from 4.6 on).
     pub capital_planet: Option<u64>,
+    /// `is_nomadic=yes`: it owns no systems and lives on arkships.
+    pub nomadic: bool,
+    /// Nomads only: its capital arkship (a ship id), and the system that is in.
+    pub capital_ark: Option<u64>,
+    pub ark_system: Option<u64>,
     pub starting_system: Option<u64>,
     /// `flag.colors`
     pub colors: Vec<String>,
@@ -268,11 +273,15 @@ pub struct GStarbase {
     pub id: u64,
     pub system: Option<u64>,
     pub owner: Option<u64>,
+    /// `station`: the ship it is.
+    pub station: Option<u64>,
     pub level: Option<String>,
     pub modules: Vec<String>,
     pub buildings: Vec<String>,
     /// Military power of the starbase's own fleet (the station alone).
     pub power: f64,
+    /// A nomad's waystation or arkship: its name. Others are named after their system.
+    pub nomad: Option<NameTemplate>,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -493,16 +502,22 @@ fn read(gs: &Gamestate, ctx: &Ctx, player: u64) -> Result<Galaxy> {
         for &f in &fleets {
             fleet_owner.insert(f, id);
         }
-        let capital_planet = some_id(c.u64("capital")).and_then(|col| {
+        let carrier = some_id(c.u64("capital")).and_then(|col| {
             let b = block_of(ctx.colonies.get(col).ok().flatten())?;
-            match (
-                b.path(&["carrier", "type"]).and_then(Node::as_str),
-                b.path(&["carrier", "reference"]).and_then(Node::as_u64),
-            ) {
-                (Some("planet"), Some(p)) => Some(p),
-                _ => None,
-            }
+            Some((
+                b.path(&["carrier", "type"])?.as_str()?.to_string(),
+                b.path(&["carrier", "reference"])?.as_u64()?,
+            ))
         });
+        let capital_planet = (carrier.as_ref())
+            .filter(|(t, _)| t == "planet")
+            .map(|(_, id)| *id);
+        let capital_ark = (carrier.as_ref())
+            .filter(|(t, _)| t == "ship")
+            .map(|(_, id)| *id);
+        let ark_system = capital_ark
+            .and_then(|id| block_of(ctx.ships.get(id).ok().flatten()))
+            .and_then(|s| some_id(s.path(&["coordinate", "origin"]).and_then(Node::as_u64)));
         let war_plan = c.block("ai").and_then(|ai| {
             if !yes(ai, "prepare_war") {
                 return None;
@@ -532,6 +547,9 @@ fn read(gs: &Gamestate, ctx: &Ctx, player: u64) -> Result<Galaxy> {
                 name: c.get("name").and_then(NameTemplate::from_node),
                 personality: c.string("personality"),
                 capital_planet,
+                nomadic: yes(&c, "is_nomadic"),
+                capital_ark,
+                ark_system,
                 starting_system: some_id(c.u64("starting_system")),
                 colors: strings_of(c.path_block(&["flag", "colors"])),
                 fleets,
@@ -615,6 +633,7 @@ fn read(gs: &Gamestate, ctx: &Ctx, player: u64) -> Result<Galaxy> {
             id,
             system: sb_system.get(&id).copied().or(fleet.and_then(|f| f.system)),
             owner: fleet.and_then(|f| f.owner),
+            station: some_id(sb.u64("station")),
             level: sb.string("level"),
             modules: sb
                 .block("modules")
@@ -635,6 +654,9 @@ fn read(gs: &Gamestate, ctx: &Ctx, player: u64) -> Result<Galaxy> {
                 })
                 .unwrap_or_default(),
             power: fleet.map(|f| f.power).unwrap_or(0.0),
+            nomad: super::territory::nomad_station(sb.str("level"))
+                .then(|| fleet.and_then(|f| f.name.clone()))
+                .flatten(),
         });
     }
 
