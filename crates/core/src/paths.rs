@@ -4,10 +4,26 @@ use std::path::{Path, PathBuf};
 
 pub const STELLARIS_APP_ID: &str = "281990";
 
+/// Every Steam install found. Windows and macOS have one; on Linux the distribution's
+/// package, Flatpak and Snap each keep their own.
+pub fn detect_steam_installs() -> Vec<PathBuf> {
+    #[cfg(target_os = "linux")]
+    {
+        match (dirs::home_dir(), dirs::data_dir()) {
+            (Some(home), Some(data)) => linux_steam_installs(&home, &data),
+            _ => Vec::new(),
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        detect_steam_path().into_iter().collect()
+    }
+}
+
 /// Steam's install folder, from the registry (Windows) or common defaults
-/// (`~/Library/Application Support/Steam` on macOS, `~/.steam/steam` or
-/// `~/.local/share/Steam` on Linux).
-pub fn detect_steam_path() -> Option<PathBuf> {
+/// (`~/Library/Application Support/Steam` on macOS).
+#[cfg(not(target_os = "linux"))]
+fn detect_steam_path() -> Option<PathBuf> {
     #[cfg(windows)]
     {
         for (hive, value) in [
@@ -31,36 +47,76 @@ pub fn detect_steam_path() -> Option<PathBuf> {
             }
         }
     }
-    if cfg!(target_os = "linux") {
-        return first_folder(&linux_steam_places());
-    }
     let defaults = [r"C:\Program Files (x86)\Steam", r"C:\Program Files\Steam"];
     defaults.iter().map(PathBuf::from).find(|p| p.is_dir())
 }
 
-/// Where Steam can be on Linux. Steam keeps `~/.steam/steam` as a link to its install
-/// folder, wherever the distribution's package puts that (Debian, Ubuntu and Mint use
-/// `~/.steam/debian-installation`); `~/.local/share/Steam` is Steam's own default.
-fn linux_steam_places() -> Vec<PathBuf> {
-    [
-        dirs::home_dir().map(|d| d.join(".steam").join("steam")),
-        dirs::data_dir().map(|d| d.join("Steam")),
+/// Where a Linux home folder can keep what programs store for their user: the user's own
+/// folder (`data`, normally `~/.local/share`), Flatpak Steam's and Snap Steam's.
+#[cfg(target_os = "linux")]
+fn linux_data_homes(home: &Path, data: &Path) -> Vec<PathBuf> {
+    let flatpak = home.join(".var/app/com.valvesoftware.Steam");
+    vec![
+        data.to_path_buf(),
+        home.join(".local/share"),
+        flatpak.join(".local/share"),
+        flatpak.join("data"),
+        home.join("snap/steam/common/.local/share"),
     ]
-    .into_iter()
-    .flatten()
-    .collect()
 }
 
-/// The first of `places` that is a folder, with links followed: the real folder is what
-/// Steam's own library list names, so it isn't listed twice.
-fn first_folder(places: &[PathBuf]) -> Option<PathBuf> {
-    places
+/// The Steam installs in a Linux home folder. Steam keeps `~/.steam/steam` as a link to
+/// its install folder, wherever the distribution's package puts that (Debian, Ubuntu and
+/// Mint use `~/.steam/debian-installation`); `~/.local/share/Steam` is Steam's own
+/// default, and Flatpak and Snap have the same folder inside their own.
+#[cfg(target_os = "linux")]
+fn linux_steam_installs(home: &Path, data: &Path) -> Vec<PathBuf> {
+    let mut places: Vec<PathBuf> = ["steam", "root", "debian-installation"]
         .iter()
-        .filter_map(|p| p.canonicalize().ok())
-        .find(|p| p.is_dir())
+        .map(|n| home.join(".steam").join(n))
+        .collect();
+    places.extend(linux_data_homes(home, data).iter().map(|d| d.join("Steam")));
+    places.retain(|p| p.join("steamapps").is_dir());
+    real_folders(places)
 }
 
-/// Where [`detect_steam_path`] looks, in words, for a "Steam wasn't found" message.
+/// The save folders in a Linux home folder: the Linux version's own, and those of the
+/// Windows version run through Proton, which are in the Steam library the game is in.
+#[cfg(target_os = "linux")]
+fn linux_save_dirs(home: &Path, data: &Path) -> Vec<PathBuf> {
+    let game = "Paradox Interactive/Stellaris/save games";
+    let mut places: Vec<PathBuf> = linux_data_homes(home, data)
+        .iter()
+        .map(|d| d.join(game))
+        .collect();
+    for lib in linux_steam_installs(home, data)
+        .iter()
+        .flat_map(|steam| steam_libraries(steam))
+    {
+        let user = lib
+            .join("steamapps/compatdata")
+            .join(STELLARIS_APP_ID)
+            .join("pfx/drive_c/users/steamuser");
+        places.push(user.join("Documents").join(game));
+        places.push(user.join("My Documents").join(game));
+    }
+    real_folders(places)
+}
+
+/// The `places` that are folders, with links followed (the real folder is what Steam's
+/// own library list names), each once.
+#[cfg(target_os = "linux")]
+fn real_folders(places: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    for real in places.iter().filter_map(|p| p.canonicalize().ok()) {
+        if real.is_dir() && !out.contains(&real) {
+            out.push(real);
+        }
+    }
+    out
+}
+
+/// Where [`detect_steam_installs`] looks, in words, for a "Steam wasn't found" message.
 /// `None` where Steam isn't looked for at all.
 pub fn steam_places() -> Option<String> {
     if cfg!(windows) {
@@ -72,11 +128,7 @@ pub fn steam_places() -> Option<String> {
                 .unwrap_or_else(|| "~/Library/Application Support/Steam".into()),
         )
     } else if cfg!(target_os = "linux") {
-        let places: Vec<String> = linux_steam_places()
-            .iter()
-            .map(|p| p.display().to_string())
-            .collect();
-        Some(places.join(" or "))
+        Some("~/.steam, ~/.local/share/Steam, and Flatpak's and Snap's folders".into())
     } else {
         None
     }
@@ -149,29 +201,25 @@ pub fn parse_libraryfolders(text: &str) -> Vec<PathBuf> {
 }
 
 pub fn detect_game_path() -> Option<PathBuf> {
-    let steam = detect_steam_path()?;
-    steam_libraries(&steam)
-        .into_iter()
+    detect_steam_installs()
+        .iter()
+        .flat_map(|steam| steam_libraries(steam))
         .map(|lib| lib.join("steamapps").join("common").join("Stellaris"))
         .find(|p| p.join("common").join("technology").is_dir())
 }
 
-/// The folder the game keeps its "Paradox Interactive" folder in: Documents, or on Linux
-/// `$XDG_DATA_HOME` (`~/.local/share`), as `gameDataPath` in launcher-settings.json says.
-fn user_data_root() -> Option<PathBuf> {
-    if cfg!(target_os = "linux") {
-        dirs::data_dir()
-    } else {
-        dirs::document_dir()
-    }
-}
-
-/// Paradox Interactive/Stellaris/save games in Documents (`~/.local/share` on Linux) and
-/// every Steam/userdata/<id>/281990/remote/save games that exists.
+/// Paradox Interactive/Stellaris/save games in Documents (`~/.local/share` on Linux, as
+/// `gameDataPath` in the game's launcher-settings.json says, or the folder Proton keeps)
+/// and every Steam/userdata/<id>/281990/remote/save games that exists.
 pub fn detect_save_dirs() -> Vec<PathBuf> {
     let mut out = Vec::new();
-    if let Some(root) = user_data_root() {
-        let p = root
+    #[cfg(target_os = "linux")]
+    if let (Some(home), Some(data)) = (dirs::home_dir(), dirs::data_dir()) {
+        out.extend(linux_save_dirs(&home, &data));
+    }
+    #[cfg(not(target_os = "linux"))]
+    if let Some(docs) = dirs::document_dir() {
+        let p = docs
             .join("Paradox Interactive")
             .join("Stellaris")
             .join("save games");
@@ -179,7 +227,7 @@ pub fn detect_save_dirs() -> Vec<PathBuf> {
             out.push(p);
         }
     }
-    if let Some(steam) = detect_steam_path() {
+    for steam in detect_steam_installs() {
         if let Ok(rd) = std::fs::read_dir(steam.join("userdata")) {
             for e in rd.flatten() {
                 let p = e
@@ -227,31 +275,116 @@ mod tests {
             ]
         );
     }
+}
 
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn follows_steams_link_on_linux() {
-        let t = std::env::temp_dir().join(format!("overseer-steam-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&t);
-        let real = t.join("debian-installation");
-        std::fs::create_dir_all(&real).unwrap();
-        let link = t.join("steam");
-        std::os::unix::fs::symlink(&real, &link).unwrap();
-        // a link left behind by a removed Steam
-        let dead = t.join("dead");
-        std::os::unix::fs::symlink(t.join("gone"), &dead).unwrap();
+/// Finding things on Linux, in made-up home folders.
+#[cfg(all(test, target_os = "linux"))]
+mod linux_tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
 
-        let real = real.canonicalize().unwrap();
-        assert_eq!(first_folder(&[dead.clone(), link]), Some(real));
-        assert_eq!(first_folder(&[dead]), None);
-        std::fs::remove_dir_all(&t).unwrap();
+    /// A home folder that is removed when dropped.
+    struct Home(PathBuf);
+
+    impl Home {
+        fn new(name: &str) -> Home {
+            let p =
+                std::env::temp_dir().join(format!("overseer-home-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&p);
+            std::fs::create_dir_all(&p).unwrap();
+            Home(p.canonicalize().unwrap())
+        }
+        fn dir(&self, p: &str) -> PathBuf {
+            let d = self.0.join(p);
+            std::fs::create_dir_all(&d).unwrap();
+            d
+        }
+        fn steams(&self) -> Vec<PathBuf> {
+            linux_steam_installs(&self.0, &self.0.join(".local/share"))
+        }
+        fn saves(&self) -> Vec<PathBuf> {
+            linux_save_dirs(&self.0, &self.0.join(".local/share"))
+        }
     }
 
-    #[cfg(target_os = "linux")]
+    impl Drop for Home {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    const SAVES: &str = "Paradox Interactive/Stellaris/save games";
+
     #[test]
-    fn says_where_it_looks_on_linux() {
+    fn follows_steams_link() {
+        let h = Home::new("links");
+        h.dir(".steam");
+        let link = |to: PathBuf, name: &str| symlink(to, h.0.join(".steam").join(name)).unwrap();
+        // a link left behind by a removed Steam
+        link(h.0.join("gone"), "root");
+        assert!(h.steams().is_empty());
+        // Steam somewhere of the distribution's own choosing, found through its link
+        let real = h.dir("opt/steam");
+        h.dir("opt/steam/steamapps");
+        link(real.clone(), "steam");
+        assert_eq!(h.steams(), [real]);
+    }
+
+    #[test]
+    fn finds_every_kind_of_steam_once() {
+        let h = Home::new("steams");
+        // an empty Steam folder isn't an install
+        h.dir(".local/share/Steam");
+        assert!(h.steams().is_empty());
+        let wanted = [
+            ".steam/debian-installation",
+            ".local/share/Steam",
+            ".var/app/com.valvesoftware.Steam/.local/share/Steam",
+            "snap/steam/common/.local/share/Steam",
+        ];
+        for w in wanted {
+            h.dir(&format!("{w}/steamapps"));
+        }
+        for n in ["steam", "root"] {
+            symlink(h.0.join(wanted[0]), h.0.join(".steam").join(n)).unwrap();
+        }
+        assert_eq!(h.steams(), wanted.map(|w| h.0.join(w)));
+    }
+
+    #[test]
+    fn finds_native_and_proton_saves() {
+        let h = Home::new("saves");
+        assert!(h.saves().is_empty());
+        let native = h.dir(&format!(".local/share/{SAVES}"));
+        // the Proton one is in a second library, as Steam's libraryfolders.vdf lists it
+        let steam = h.dir(".steam/debian-installation/steamapps");
+        let user = "games/steamapps/compatdata/281990/pfx/drive_c/users/steamuser";
+        let proton = h.dir(&format!("{user}/Documents/{SAVES}"));
+        // Proton links the old name to the new one
+        symlink(
+            h.0.join(user).join("Documents"),
+            h.0.join(user).join("My Documents"),
+        )
+        .unwrap();
+        let lib = h.0.join("games").display().to_string();
+        std::fs::write(
+            steam.join("libraryfolders.vdf"),
+            format!("\"libraryfolders\"\n{{\n\t\"1\"\n\t{{\n\t\t\"path\"\t\t\"{lib}\"\n\t}}\n}}"),
+        )
+        .unwrap();
+        assert_eq!(h.saves(), [native, proton]);
+    }
+
+    #[test]
+    fn uses_the_users_own_data_folder() {
+        let h = Home::new("xdg");
+        let own = h.dir(&format!("elsewhere/{SAVES}"));
+        assert_eq!(linux_save_dirs(&h.0, &h.0.join("elsewhere")), [own]);
+    }
+
+    #[test]
+    fn says_where_it_looks() {
         let places = steam_places().unwrap();
-        assert!(places.contains(".steam/steam"), "{places}");
-        assert_eq!(user_data_root(), dirs::data_dir());
+        assert!(places.contains("~/.steam"), "{places}");
     }
 }

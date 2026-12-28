@@ -1,23 +1,23 @@
 //! New versions of Stellaris Overseer: asks GitHub whether a newer release is
-//! out and, on Windows and macOS release builds, downloads and installs it.
+//! out and, in release builds, downloads and installs it.
 //!
 //! What goes over the network, and nothing else:
 //! - a check: `GET https://api.github.com/repos/U-LF/Stellaris-Overseer/releases`
 //!   with a `stellaris-overseer/<version>` user agent;
 //! - when you update: the download of the release's file for this system from
 //!   GitHub (`stellaris-overseer.exe` on Windows, `stellaris-overseer-macos.zip`
-//!   on macOS).
+//!   on macOS, `stellaris-overseer-linux.zip` on Linux).
 //!
 //! Nothing about your saves, your empire or your computer is sent.
 //!
 //! Installing: the download must have the size and SHA-256 that GitHub lists for
-//! the file. The macOS zip is then unpacked to the program inside it, which is
+//! the file. A zip is then unpacked to the program inside it, which is
 //! made executable. The new program must answer `--version` with the expected
 //! version. The running program is then renamed to `<name>.old` (`<name>.old.exe`
 //! on Windows, which lets a running program be renamed, not overwritten), the new
 //! one takes its place, and the caller starts it: on Windows as a new process, on
-//! macOS in place of the running one (see [`restart`]). The next start removes the
-//! `.old` file.
+//! macOS and Linux in place of the running one (see [`restart`]). The next start
+//! removes the `.old` file.
 
 use std::cmp::Ordering;
 use std::fmt;
@@ -147,13 +147,16 @@ pub struct Asset {
 }
 
 /// The name of this system's download in a release, or None when releases have none.
-/// The macOS download is a zip (a bare program loses its executable mark when a
-/// browser downloads it); the update unpacks it.
+/// The macOS and Linux downloads are zips (a bare program loses its executable mark
+/// when a browser downloads it); the update unpacks them. The Linux one is for 64-bit
+/// PCs, the only ones Stellaris runs on there.
 pub fn platform_asset() -> Option<&'static str> {
     if cfg!(windows) {
         Some("stellaris-overseer.exe")
     } else if cfg!(target_os = "macos") {
         Some("stellaris-overseer-macos.zip")
+    } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        Some("stellaris-overseer-linux.zip")
     } else {
         None
     }
@@ -172,6 +175,8 @@ fn system_name() -> &'static str {
         "Windows"
     } else if cfg!(target_os = "macos") {
         "macOS"
+    } else if cfg!(target_os = "linux") {
+        "Linux"
     } else {
         "this system"
     }
@@ -284,6 +289,12 @@ pub fn newer_than(releases: &[Release], current: &str) -> Vec<Release> {
 
 fn agent(feed: &Feed, timeout: Duration) -> ureq::Agent {
     use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
+    // as crates/update/Cargo.toml builds it in
+    let tls = if cfg!(any(windows, target_os = "macos")) {
+        TlsProvider::NativeTls
+    } else {
+        TlsProvider::Rustls
+    };
     ureq::Agent::config_builder()
         .https_only(feed.https_only)
         .timeout_global(Some(timeout))
@@ -291,7 +302,7 @@ fn agent(feed: &Feed, timeout: Duration) -> ureq::Agent {
         .user_agent(format!("stellaris-overseer/{VERSION}"))
         .tls_config(
             TlsConfig::builder()
-                .provider(TlsProvider::NativeTls)
+                .provider(tls)
                 .root_certs(RootCerts::PlatformVerifier)
                 .build(),
         )
@@ -344,9 +355,9 @@ fn check_for(feed: &Feed, asset_name: Option<&str>) -> Result<Vec<Release>> {
 #[derive(Clone, Debug)]
 pub struct Paths {
     pub exe: PathBuf,
-    /// Where the new program goes: `<name>.new.exe` (`<name>.new` on macOS).
+    /// Where the new program goes: `<name>.new.exe` (`<name>.new` on macOS and Linux).
     pub new: PathBuf,
-    /// Where the replaced program goes: `<name>.old.exe` (`<name>.old` on macOS).
+    /// Where the replaced program goes: `<name>.old.exe` (`<name>.old` on macOS and Linux).
     pub old: PathBuf,
     /// Where a zipped download goes until it's unpacked to `new`: `<name>.new.zip`.
     pub zip: PathBuf,
@@ -391,7 +402,7 @@ impl Paths {
         self.exe.parent().unwrap_or(Path::new("."))
     }
 
-    /// `<name>.old.exe` and `<name>.old-<n>.exe` (on macOS `<name>.old` and
+    /// `<name>.old.exe` and `<name>.old-<n>.exe` (on macOS and Linux `<name>.old` and
     /// `<name>.old-<n>`) left by earlier updates.
     fn leftovers(&self) -> Vec<PathBuf> {
         let Ok(rd) = fs::read_dir(self.dir()) else {
@@ -467,8 +478,8 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 /// Downloads `release`'s file and checks its size and SHA-256, then readies the
-/// new program at `paths.new`: a zipped download (macOS) goes to `paths.zip` and is
-/// unpacked from there. On macOS the program is made executable. `progress(done,
+/// new program at `paths.new`: a zipped download goes to `paths.zip` and is unpacked
+/// from there. On macOS and Linux the program is made executable. `progress(done,
 /// total)` is called as bytes arrive. Nothing is left behind on failure.
 pub fn download(
     feed: &Feed,
@@ -575,8 +586,8 @@ fn unzip_program(zip: &Path, out: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Readies the new program to run. On macOS: executable, as the zip has it (files
-/// are created without that mark), and without the quarantine mark. macOS doesn't
+/// Readies the new program to run. On macOS and Linux: executable, as the zip has it
+/// (files are created without that mark). On macOS also without the quarantine mark: it doesn't
 /// put that mark on a file this program downloads itself, but if it were there,
 /// Gatekeeper would stop the unsigned program at the `--version` check.
 fn make_runnable(path: &Path) -> Result<()> {
@@ -685,9 +696,9 @@ pub fn cleanup(paths: &Paths) -> Vec<PathBuf> {
 /// update (and with `extra` environment variables for it to pick up where it was).
 ///
 /// On Windows the new version starts as a new process that shares this one's
-/// console, and this one then exits. On macOS it takes this process's place
-/// (exec), so it keeps the Terminal window: Ctrl+C or closing the window still
-/// stops it. A new process there would outlive the shell Terminal ran this one
+/// console, and this one then exits. On macOS and Linux it takes this process's place
+/// (exec), so it keeps the terminal window: Ctrl+C or closing the window still
+/// stops it. A new process there would outlive the shell the terminal ran this one
 /// in, and be left running with no window. There the call only returns if the
 /// new version couldn't be started.
 pub fn restart(paths: &Paths, from_version: &str, extra: &[(&str, String)]) -> Result<()> {
@@ -775,7 +786,8 @@ pub struct Fresh {
 }
 
 impl Saved {
-    /// `%LOCALAPPDATA%\stellaris-overseer\update.json` (on macOS in ~/Library/Application Support).
+    /// `%LOCALAPPDATA%\stellaris-overseer\update.json` (on macOS in ~/Library/Application
+    /// Support, on Linux in ~/.local/share).
     pub fn path() -> Option<PathBuf> {
         dirs::data_local_dir().map(|d| d.join("stellaris-overseer").join("update.json"))
     }
@@ -1088,11 +1100,13 @@ mod tests {
     }
 
     #[test]
-    fn windows_and_macos_have_a_download() {
+    fn every_supported_system_has_a_download() {
         let want = if cfg!(windows) {
             Some("stellaris-overseer.exe")
         } else if cfg!(target_os = "macos") {
             Some("stellaris-overseer-macos.zip")
+        } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+            Some("stellaris-overseer-linux.zip")
         } else {
             None
         };
@@ -1194,7 +1208,7 @@ mod tests {
 
     #[test]
     fn swap_and_cleanup_without_an_extension() {
-        // the macOS program has no extension: stellaris-overseer.new / .old
+        // the macOS and Linux programs have no extension: stellaris-overseer.new / .old
         let dir = tempfile::tempdir().unwrap();
         let exe = dir.path().join("stellaris-overseer");
         let p = Paths::for_exe(&exe);

@@ -23,6 +23,7 @@ What Stellaris Overseer can do, what is being worked towards, and what nobody ha
 | ✅ | **History.** Charts of every empire, a map that plays the years back, and each empire's story in chapters. | 1.5 |
 | ✅ | **Fallen empires.** What each one is like, what never to do, and when it can wake. | 1.5 |
 | ✅ | **Science.** Every dig, anomaly, rift and project: what it pays, what's a trap, and a plan for your scientists. | 1.5 |
+| ✅ | **Linux.** Its own download, which finds the game and your saves and updates itself. | 1.6 |
 
 ## 🔭 On the horizon
 
@@ -39,7 +40,6 @@ Wanted, but without a promise or a date.
 
 | | |
 |:-:|---|
-| 🌌 | **Linux.** It finds the Steam version of the game and your saves by itself, but there's no download yet: you build it from source. |
 | 🌌 | **Mods and total conversions.** Everything is read from the base game's files today. Reading a modded game right means following every mod's own rules. |
 
 ---

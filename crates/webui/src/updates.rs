@@ -420,8 +420,8 @@ impl Updates {
     }
 
     /// Starts the new version with this one's arguments plus `extra` settings. On
-    /// macOS the new version takes this process's place, and the call only returns
-    /// if it couldn't start.
+    /// macOS and Linux the new version takes this process's place, and the call only
+    /// returns if it couldn't start.
     pub(crate) fn start_new(&self, extra: &[(&str, String)]) -> anyhow::Result<()> {
         let paths = self
             .paths

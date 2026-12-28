@@ -28,9 +28,28 @@ After that it opens with a double-click like any program: a Terminal window star
 
 ## Linux
 
-There's no Linux download yet, so [build it from source](#building-from-source). It finds the Steam version of the game by itself, through `~/.steam/steam` or `~/.local/share/Steam`, and your saves in `~/.local/share/Paradox Interactive/Stellaris/save games` and Steam Cloud.
+1. Get `stellaris-overseer-linux.zip` from the [latest release](https://github.com/U-LF/Stellaris-Overseer/releases/latest) and unzip it into a folder of its own in your home folder, where updates can replace it.
+2. Open a terminal in that folder and run it:
 
-Tried on Linux Mint with Steam from its .deb package and the game's native Linux version. Steam from Flatpak or Snap, GOG and the Windows version run through Proton aren't looked for: set the game folder and save folders in the [config](configuration.md#app-settings). That may work, but it isn't tested.
+   ```sh
+   ./stellaris-overseer
+   ```
+
+   If it says "Permission denied", your unzip program dropped the mark that lets a file run: put it back with `chmod +x stellaris-overseer`.
+3. The dashboard opens in your browser and follows your newest save. Keep the terminal open while you use it, and press Ctrl+C or close it to stop.
+
+It runs on 64-bit PCs with Ubuntu 22.04, Mint 21, Debian 12, Fedora 36 or anything newer. Other distributions work when they have glibc 2.35 or newer (`ldd --version` shows yours).
+
+It looks for the Steam version of the game in every Steam library, and for your saves, in these places:
+
+| | |
+|---|---|
+| **Steam from your distribution or steampowered.com** | `~/.steam` and `~/.local/share/Steam` |
+| **Steam from Flatpak or Snap** | their own folders, `~/.var/app/com.valvesoftware.Steam` and `~/snap/steam` |
+| **Saves of the Linux version** | `~/.local/share/Paradox Interactive/Stellaris/save games`, and Steam Cloud |
+| **Saves of the Windows version run through Proton** | its `Documents` folder in `steamapps/compatdata/281990` |
+
+It's tested on Ubuntu and Linux Mint with Steam's own package and the game's Linux version. Flatpak, Snap and Proton are looked for, but nobody has reported back on them yet. For anything else, set the game folder and save folders in the [config](configuration.md#app-settings).
 
 ## Updates
 
@@ -44,13 +63,13 @@ You only download once. When a new version is out, the masthead shows a **Late e
 
 An update downloads the release from GitHub, checks it against GitHub's checksum, swaps the program and restarts the dashboard, and the page reloads by itself. Your saves aren't touched by an update, and a download that doesn't match GitHub's checksum is never installed.
 
-On macOS it works the same way: the update replaces the program in the folder you unzipped it to and restarts it in the same Terminal window, and macOS doesn't ask you to allow it again. Keep the program in a folder you can write to, such as one in Documents, so the update can replace it.
+On macOS and Linux it works the same way: the update replaces the program in the folder you unzipped it to and restarts it in the same terminal window, and macOS doesn't ask you to allow it again. Keep the program in a folder you can write to, such as one in Documents or your home folder, so the update can replace it.
 
-The choice is kept in `%LOCALAPPDATA%\stellaris-overseer\update.json` (on macOS, `~/Library/Application Support/stellaris-overseer/`). You can also turn checking off with `[updates] check = false` in the [config](configuration.md#app-settings). Builds from source never check by themselves.
+The choice is kept in `%LOCALAPPDATA%\stellaris-overseer\update.json` (on macOS, `~/Library/Application Support/stellaris-overseer/`; on Linux, `~/.local/share/stellaris-overseer/`). You can also turn checking off with `[updates] check = false` in the [config](configuration.md#app-settings). Builds from source never check by themselves.
 
 ## Building from source
 
-1. Install Rust (stable, 1.91 or newer) from [rustup.rs](https://rustup.rs). On Linux, also install the OpenSSL development files: `sudo apt install libssl-dev pkg-config` on Debian, Ubuntu and Mint.
+1. Install Rust (stable, 1.91 or newer) from [rustup.rs](https://rustup.rs). On Linux, also install a C compiler: `sudo apt install build-essential` on Debian, Ubuntu and Mint.
 2. Build the app:
 
    ```powershell

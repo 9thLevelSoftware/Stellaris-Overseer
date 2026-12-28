@@ -341,7 +341,7 @@ pub fn serve(cfg: ResolvedConfig, opts: Options) -> Result<()> {
             stellaris_update::VERSION
         );
     } else if opts.open_browser {
-        if let Err(e) = open::that(&url) {
+        if let Err(e) = open_in_browser(&url) {
             eprintln!("could not open the browser ({e}); open {url} yourself");
         }
     }
@@ -359,8 +359,8 @@ pub fn serve(cfg: ResolvedConfig, opts: Options) -> Result<()> {
     if !app.restart.load(Ordering::SeqCst) {
         return Ok(());
     }
-    // An update put the new version in place: free the port, then start it (on
-    // macOS it replaces this process, keeping the Terminal window).
+    // An update put the new version in place: free the port, then start it (on macOS
+    // and Linux it replaces this process, keeping the terminal window).
     app.server.lock().unwrap_or_else(|e| e.into_inner()).take();
     drop(server);
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -378,6 +378,20 @@ pub fn serve(cfg: ResolvedConfig, opts: Options) -> Result<()> {
     app.updates
         .start_new(&[(RESUME_ENV, resume.to_string())])
         .context("the new version is in place but didn't start; start Stellaris Overseer again")
+}
+
+/// Opens a page (a URL or a file) in the user's browser.
+///
+/// On Linux `xdg-open` can stay for as long as the browser it starts, and the browser
+/// is then part of this program's terminal: so it isn't waited for, or no page would
+/// be answered until the browser closes, and it gets a session of its own, or Ctrl+C
+/// here would close it too.
+pub fn open_in_browser(page: impl AsRef<std::ffi::OsStr>) -> std::io::Result<()> {
+    if cfg!(target_os = "linux") {
+        open::that_detached(page)
+    } else {
+        open::that(page)
+    }
 }
 
 /// Frees connections that tiny_http left waiting. Send to it for every request.

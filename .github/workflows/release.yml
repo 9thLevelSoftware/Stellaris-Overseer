@@ -1,7 +1,7 @@
 name: Build and Release
 
-# Push a version tag to build the Windows exe and the macOS download, run the
-# tests and publish a GitHub release with generated release notes.
+# Push a version tag to build the Windows exe and the macOS and Linux downloads, run
+# the tests and publish a GitHub release with generated release notes.
 #
 # Short tags are completed to three numbers, and the release uses the full tag:
 # v1 is released as v1.0.0 and v1.1 as v1.1.0 (the short tag is then replaced
@@ -253,5 +253,87 @@ jobs:
 
     - name: Add it to the release
       run: gh release upload "${{ needs.version.outputs.tag }}" stellaris-overseer-macos.zip --clobber --repo "${{ github.repository }}"
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # The Linux download, for 64-bit PCs. It's built inside an older Ubuntu on purpose:
+  # a program needs at least the glibc it was built with (2.35 here), so this one runs
+  # on Ubuntu 22.04, Mint 21, Debian 12, Fedora 36 and anything newer. Like the macOS
+  # one, it is added by its own job and never holds up the Windows release.
+  build-linux:
+    name: Build for Linux
+    needs: version
+    if: needs.version.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Same as the exe: the version shows, new releases are announced and copies
+      # install them from this zip.
+      STELLARIS_OVERSEER_RELEASE: "1"
+
+    steps:
+    - name: Install the build tools
+      run: |
+        apt-get update
+        apt-get install -y --no-install-recommends build-essential ca-certificates curl git zip
+
+    - name: Checkout code
+      uses: actions/checkout@v7
+
+    - name: Set up Rust
+      uses: dtolnay/rust-toolchain@stable
+
+    - name: Set the version
+      env:
+        VERSION: ${{ needs.version.outputs.version }}
+      run: |
+        sed -E -i "s/^version = \"[^\"]*\"/version = \"$VERSION\"/" Cargo.toml
+        grep -qx "version = \"$VERSION\"" Cargo.toml || { echo "::error::Could not set the version in Cargo.toml"; exit 1; }
+        cargo update --workspace
+        echo "Version $VERSION"
+
+    - name: Build
+      run: cargo build --release --locked
+
+    - name: Test
+      run: cargo test --release --locked
+
+    # Updates take the file named stellaris-overseer out of this zip: keep the name.
+    - name: Make the zip
+      run: |
+        mkdir dist
+        cp target/release/stellaris-overseer dist/
+        dist/stellaris-overseer --version
+        echo "Needs $(objdump -T dist/stellaris-overseer | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1) and:"
+        ldd dist/stellaris-overseer
+        cd dist && zip -X ../stellaris-overseer-linux.zip stellaris-overseer
+
+    - name: Keep the zip for the release
+      uses: actions/upload-artifact@v7
+      with:
+        name: stellaris-overseer-linux
+        path: stellaris-overseer-linux.zip
+        if-no-files-found: error
+
+  release-linux:
+    name: Add the Linux download
+    needs: [version, build, build-linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+    - name: Get the zip
+      uses: actions/download-artifact@v8
+      with:
+        name: stellaris-overseer-linux
+
+    - name: Add it to the release
+      run: gh release upload "${{ needs.version.outputs.tag }}" stellaris-overseer-linux.zip --clobber --repo "${{ github.repository }}"
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

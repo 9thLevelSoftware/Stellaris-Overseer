@@ -64,7 +64,7 @@ The app is in English, and it shows names from the game's English files even if 
 
 ### Which systems does it run on?
 
-Windows 10/11 and macOS (Apple Silicon and Intel), with the Steam version of the game. There's no Linux download yet; see [Linux](install.md#linux).
+Windows 10/11, macOS (Apple Silicon and Intel) and 64-bit [Linux](install.md#linux), with the Steam version of the game.
 
 ### I don't play on Steam. Will it work?
 

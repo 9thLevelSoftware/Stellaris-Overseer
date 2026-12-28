@@ -7,7 +7,7 @@
 Plan megastructures, find worlds to settle, check who would fight a war, read the galaxy map for threats and chokepoints, send your science ships where it pays, replay how the galaxy got here, and browse a tech tree that knows your save.
 
 [![Stellaris 4.6.2](https://img.shields.io/badge/Stellaris-4.6.2%20Corona%20Borealis-8b1a1a)](#compatibility)
-[![Platform: Windows and macOS](https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Steam-1f1f1f)](#compatibility)
+[![Platform: Windows, macOS and Linux](https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux%20%C2%B7%20Steam-1f1f1f)](#compatibility)
 [![Rust 1.91+](https://img.shields.io/badge/rust-1.91%2B-b7410e?logo=rust)](https://www.rust-lang.org)
 [![License: MIT](https://img.shields.io/badge/license-MIT-c9a227)](LICENSE)
 [![Read-only](https://img.shields.io/badge/saves-read--only-2d6a4f)](#safety)
@@ -68,16 +68,27 @@ You only allow it once. If the Open Anyway button isn't there, or you'd rather u
 
 </details>
 
+<details>
+<summary><b>Linux</b> (64-bit)</summary>
+
+1. Get `stellaris-overseer-linux.zip` from the [latest release](https://github.com/U-LF/Stellaris-Overseer/releases/latest) and unzip it into a folder of its own in your home folder.
+2. Open a terminal in that folder and run `./stellaris-overseer`. If it says "Permission denied", run `chmod +x stellaris-overseer` first.
+3. The dashboard opens in your browser. Keep the terminal open while you use it, and press Ctrl+C to stop.
+
+Which systems and which kinds of Steam work: [the full Linux notes](docs/install.md#linux).
+
+</details>
+
 No config is needed: the game and your saves are found automatically. When a new version is out, a **Late edition** stamp appears in the masthead; click it and choose **Update now**.
 
-More: [building from source, Linux, updates and troubleshooting](docs/install.md).
+More: [building from source, updates and troubleshooting](docs/install.md).
 
 ## Compatibility
 
 | | |
 |---|---|
 | **Game** | Stellaris **4.6.2 "Corona Borealis"** (also tested with 4.6.1), and saves from 4.5 "Cygnus". Expect an update after major patches. |
-| **System** | Windows 10/11 or macOS, with the Steam version of the game. |
+| **System** | Windows 10/11, macOS or Linux, with the Steam version of the game. |
 | **Saves** | Single-player and multiplayer saves, and autosaves. In multiplayer it asks once which empire is yours. |
 | **Mods** | Not supported yet: definitions come from the base game only. |
 
@@ -103,9 +114,9 @@ More: [building from source, Linux, updates and troubleshooting](docs/install.md
 
 | | |
 |---|---|
-| ✅ **Done** | Dashboard, megastructure advisor, war check, tech tree, status brief, galaxy map, fallen empires, science and digs, history, macOS |
+| ✅ **Done** | Dashboard, megastructure advisor, war check, tech tree, status brief, galaxy map, fallen empires, science and digs, history, macOS and Linux |
 | 🔭 **On the horizon** | Ship design for a war, economy optimising |
-| 🌌 **Uncharted territory** | Linux, mods and total conversions |
+| 🌌 **Uncharted territory** | Mods and total conversions |
 
 The whole list, with what came when: [ROADMAP.md](ROADMAP.md).
 

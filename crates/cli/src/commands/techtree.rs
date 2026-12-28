@@ -55,7 +55,8 @@ pub fn run(
     );
     if open {
         let abs = std::fs::canonicalize(&path).unwrap_or(path.clone());
-        open::that(&abs).with_context(|| format!("opening {} in the browser", abs.display()))?;
+        stellaris_webui::open_in_browser(&abs)
+            .with_context(|| format!("opening {} in the browser", abs.display()))?;
     }
     Ok(())
 }

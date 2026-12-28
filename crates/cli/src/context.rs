@@ -88,5 +88,59 @@ pub fn copy_to_clipboard(text: &str) -> Result<()> {
     let mut cb = arboard::Clipboard::new().context("opening the clipboard")?;
     cb.set_text(text.to_string())
         .context("copying to the clipboard")?;
+    #[cfg(target_os = "linux")]
+    clipboard_holder::start(text).context("keeping the text on the clipboard")?;
     Ok(())
+}
+
+/// Linux has no clipboard that keeps things: the program that copied hands the text over
+/// when something is pasted. Desktops such as GNOME and KDE take it over when that program
+/// ends; plain window managers don't, and the text would be gone with this command. So a
+/// second copy of this program stays behind to hand it over, as `xclip` and `wl-copy` do,
+/// until something else is copied.
+#[cfg(target_os = "linux")]
+pub mod clipboard_holder {
+    use std::io::{Read as _, Write as _};
+    use std::os::unix::process::CommandExt as _;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    use anyhow::{Context as _, Result};
+    use arboard::SetExtLinux as _;
+
+    /// Set for the program that stays behind; it reads the text from its input.
+    const HOLD_ENV: &str = "STELLARIS_OVERSEER_HOLD_CLIPBOARD";
+    /// It ends by then at the latest, so none outlives the desktop session for long.
+    const LONGEST: Duration = Duration::from_secs(3600);
+
+    pub(super) fn start(text: &str) -> Result<()> {
+        let mut child = Command::new(std::env::current_exe()?)
+            .env(HOLD_ENV, "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            // Ctrl+C in this terminal isn't meant for it
+            .process_group(0)
+            .spawn()?;
+        let mut input = child.stdin.take().context("no input to write to")?;
+        input.write_all(text.as_bytes())?;
+        drop(input);
+        // `watch` copies again and again: clear up after each one that ended
+        std::thread::spawn(move || child.wait());
+        Ok(())
+    }
+
+    /// In the program that stays behind: holds the text and returns true. False in any other.
+    pub fn run() -> bool {
+        if std::env::var_os(HOLD_ENV).is_none() {
+            return false;
+        }
+        let mut text = String::new();
+        if std::io::stdin().read_to_string(&mut text).is_ok() {
+            if let Ok(mut cb) = arboard::Clipboard::new() {
+                let _ = cb.set().wait_until(Instant::now() + LONGEST).text(text);
+            }
+        }
+        true
+    }
 }

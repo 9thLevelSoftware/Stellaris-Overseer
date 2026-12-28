@@ -41,8 +41,8 @@ dirs = "7"
 tempfile = "3"
 open = "5"
 delaunator = "1.1"
-# update checks: HTTPS through the system's own TLS (SChannel on Windows, Security.framework on macOS)
-ureq = { version = "3.6", default-features = false, features = ["native-tls-no-default"] }
+# update checks; crates/update picks the TLS library for each system
+ureq = { version = "3.6", default-features = false }
 sha2 = "0.11"
 # history records are compressed text (both are already used by zip and ureq)
 flate2 = "1.1"

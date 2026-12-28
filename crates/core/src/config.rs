@@ -410,19 +410,22 @@ impl ResolvedConfig {
     /// the usual slips it can spot, and the line to add.
     fn no_game_path_help(&self) -> String {
         let mut s = String::from("Stellaris install not found.\n");
-        match crate::paths::detect_steam_path() {
-            Some(steam) => {
-                s.push_str("Looked for steamapps/common/Stellaris in these Steam libraries:\n");
-                for lib in crate::paths::steam_libraries(&steam) {
-                    s.push_str(&format!("  {}\n", lib.display()));
-                }
-            }
-            None => match crate::paths::steam_places() {
+        let installs = crate::paths::detect_steam_installs();
+        if installs.is_empty() {
+            match crate::paths::steam_places() {
                 Some(places) => s.push_str(&format!(
                     "Steam wasn't found either (looked in {places}).\n"
                 )),
                 None => s.push_str("Steam isn't found automatically on this system.\n"),
-            },
+            }
+        } else {
+            s.push_str("Looked for steamapps/common/Stellaris in these Steam libraries:\n");
+            for lib in installs
+                .iter()
+                .flat_map(|steam| crate::paths::steam_libraries(steam))
+            {
+                s.push_str(&format!("  {}\n", lib.display()));
+            }
         }
         let mut hints = Vec::new();
         if let Some(src) = &self.source {

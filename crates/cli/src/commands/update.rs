@@ -42,7 +42,7 @@ pub fn run(check_only: bool) -> Result<()> {
         bail!("{why}\nDownload it from {}", newest.url);
     }
     let mut out = std::io::stdout();
-    upd::download(&feed, newest, &paths, &mut |done, total| {
+    let downloaded = upd::download(&feed, newest, &paths, &mut |done, total| {
         let mb = |b: u64| b as f64 / 1_048_576.0;
         let _ = write!(
             out,
@@ -51,10 +51,14 @@ pub fn run(check_only: bool) -> Result<()> {
             mb(total)
         );
         let _ = out.flush();
-    })?;
+    });
     println!();
-    upd::verify_runs(&paths.new, &newest.version)?;
-    upd::swap(&paths)?;
+    downloaded?;
+    let installed = upd::verify_runs(&paths.new, &newest.version).and_then(|()| upd::swap(&paths));
+    if installed.is_err() {
+        let _ = std::fs::remove_file(&paths.new);
+    }
+    installed?;
     println!(
         "Updated to {}. Start Stellaris Overseer again to use it.",
         newest.version

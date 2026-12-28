@@ -117,7 +117,7 @@ pub enum Command {
         #[arg(long)]
         no_open: bool,
     },
-    /// Check GitHub for a newer version and install it (Windows and macOS release downloads)
+    /// Check GitHub for a newer version and install it (release downloads)
     Update {
         /// Only show what's new; don't install it
         #[arg(long)]
@@ -141,10 +141,31 @@ pub enum ConfigAction {
     },
 }
 
+/// `stellaris-overseer export | head` stops reading before the end. That isn't a
+/// failure, so end there, as other command-line programs do, not with a crash message.
+#[cfg(unix)]
+fn end_quietly_when_the_reader_stops() {
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let what = info.to_string();
+        if what.contains("failed printing to stdout") && what.contains("Broken pipe") {
+            std::process::exit(0);
+        }
+        usual(info);
+    }));
+}
+
 fn main() -> ExitCode {
+    #[cfg(target_os = "linux")]
+    if context::clipboard_holder::run() {
+        return ExitCode::SUCCESS;
+    }
+    #[cfg(unix)]
+    end_quietly_when_the_reader_stops();
     // Started without arguments, as a double-click from Explorer does: open the
-    // dashboard, and keep the window open on an error so it can be read.
-    let double_clicked = std::env::args_os().len() <= 1;
+    // dashboard, and keep the window open on an error so it can be read. Linux has no
+    // such window: there it was typed in a terminal, which stays open.
+    let double_clicked = cfg!(not(target_os = "linux")) && std::env::args_os().len() <= 1;
     let cli = Cli::parse();
     let level = match cli.verbose {
         0 => "warn",
