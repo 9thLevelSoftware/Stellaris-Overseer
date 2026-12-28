@@ -8,7 +8,7 @@
   const A = window.Overseer, MF = window.MF, H = MF.H, S = MF.S, $ = MF.$, $$ = MF.$$, LS = MF.LS;
   const esc = A.esc;
   const up = s => String(s == null ? '' : s).toUpperCase();
-  const resIcon = (k, cls) => H.img('resources', k, cls || 'ico s');
+  const resIcon = H.res;
 
   S.egrp = LS.egrp || 'regular';
   S.emp = LS.emp != null ? +LS.emp : null;

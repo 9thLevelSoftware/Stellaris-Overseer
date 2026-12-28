@@ -413,6 +413,7 @@ body[data-status=load] .press{height:6px;background:repeating-linear-gradient(-4
 /* icons */
 .ico{width:20px;height:20px;flex:none;object-fit:contain}
 .ico.s{width:16px;height:16px}
+.ico.none{display:inline-block;background:var(--bone3);border-radius:50%}
 .ti{display:inline-block;flex:none;width:36px;height:36px;background-color:var(--ink)}
 .ti.none{display:inline-grid;place-items:center;font:700 12px var(--cond);color:var(--on-slab)}
 
@@ -1570,7 +1571,8 @@ pre.pv{margin:10px 0 0;max-height:280px;overflow:auto;padding:12px 14px;font:12p
 .fi i{font:700 9.5px var(--cond);font-style:normal;letter-spacing:.06em;color:var(--on-slab);background:var(--slab3);padding:0 3px}
 .fi small{font:700 9.5px var(--cond);letter-spacing:.1em;text-transform:uppercase;color:var(--acc-tx)}
 .fi-weapon,.fi-missile,.fi-point_defence,.fi-strike_craft{border-color:var(--ink4)}
-.eres .hd,.eres .row{grid-template-columns:16px minmax(0,1fr) 8ch 9ch}
+.eres .row{grid-template-columns:16px minmax(0,1fr) 8ch 9ch}
+.eres .hd{grid-template-columns:16px minmax(0,1fr) 66px 74px;white-space:nowrap}   /* as wide as the rows' 8ch and 9ch */
 .egr .hd span:last-child,.eres .hd span:nth-child(3){text-align:right}
 .egr .row{padding:4px 0;margin:0;border-bottom:1px dotted var(--rule2)}
 .esp{grid-column:1/-1}

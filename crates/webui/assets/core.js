@@ -89,6 +89,11 @@
       const u = key ? A.gfx(cat, key) : null;
       return u ? `<img class="${cls || 'ico'}" src="${u}" alt=""${title ? ` title="${esc(title)}"` : ''} draggable="false">` : '';
     },
+    /* a resource's picture, or a plain dot of the same size for one that has none (a mod's), so rows keep their columns */
+    res(key, cls) {
+      cls = cls || 'ico s';
+      return H.img('resources', key, cls) || `<i class="${cls} none"></i>`;
+    },
     // tech icon from the game files (full colour), or a lettered plate
     ti(t, px, cls) {
       if (!t) return `<span class="ti none ${cls || ''}" style="width:${px}px;height:${px}px">?</span>`;

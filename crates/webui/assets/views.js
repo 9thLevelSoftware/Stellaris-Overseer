@@ -7,7 +7,7 @@
   const RESEARCH = A.RESEARCH;
   const up = s => String(s == null ? '' : s).toUpperCase();
   const emblem = () => A.emblem();
-  const resIcon = (k, cls) => H.img('resources', k, cls || 'ico s');
+  const resIcon = H.res;
   const lvOfStab = s => A.stabLevel(s);
   const stabCh = lv => lv === 'critical' ? '▒' : lv === 'warning' ? '▓' : '█';
   const tech = k => window.TT ? TT.byKey.get(k) : null;
