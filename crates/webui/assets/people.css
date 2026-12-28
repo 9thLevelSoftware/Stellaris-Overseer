@@ -42,7 +42,7 @@ html[data-paper=blackout] .ppl{--e-militarist:#c46137;--e-xenophobe:#e69c4a;--e-
 .pp-ck.sup .sw{background:transparent;border:2px dashed var(--fc);box-shadow:none}
 .pp-fn{display:flex;flex-direction:column;min-width:0}
 .pp-ck b{font:700 13.5px var(--cond);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pp-ck small{font:700 10px var(--cond);letter-spacing:.12em;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pp-ck small{font:700 10px/12px var(--cond);letter-spacing:.12em;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pp-ck .v{font:600 13px var(--mono);color:var(--ink);text-align:right}
 .pp-tg{display:flex;justify-content:flex-end}
 .pp-ck.sup b{text-decoration:line-through;text-decoration-color:var(--acc);text-decoration-thickness:2px}
@@ -66,7 +66,7 @@ html[data-paper=blackout] .ppl{--e-militarist:#c46137;--e-xenophobe:#e69c4a;--e-
 /* what to fix */
 .pp-fx-sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:2px 0 12px}
 .pp-fx-sum div{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border:1.5px solid var(--ink);background:var(--bone);min-width:0}
-.pp-fx-sum span,.pp-fx-sum small{font:700 10px var(--cond);letter-spacing:.14em;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pp-fx-sum span,.pp-fx-sum small{font:700 10px/12px var(--cond);letter-spacing:.14em;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pp-fx-sum b{font:400 28px/1.05 var(--head);color:var(--ink);white-space:nowrap}
 .pp-fx-sum b em{font-style:normal;color:var(--acc-tx);margin:0 6px;font-size:22px}
 .pp-fx{display:flex;flex-direction:column}

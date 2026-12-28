@@ -8,9 +8,23 @@
    Hierarchy comes from ink weight (ink / ink2 / ink3); red (--red) only ever means "bad".
    ===================================================================================== */
 @font-face{font-family:"Poster";src:local("Gill Sans Ultra Bold Condensed"),local("GillSans-UltraBoldCondensed")}
-/* Linux has none of Windows' display faces (Impact, Bahnschrift, Stencil): the heaviest narrow face there is, so
-   headings stay headlines. It comes after Impact everywhere, so Windows and macOS never get to it. */
-@font-face{font-family:"Poster Linux";src:local("Anton"),local("Anton-Regular"),local("Oswald Bold"),local("Oswald-Bold"),local("Roboto Condensed Bold"),local("RobotoCondensed-Bold"),local("Liberation Sans Narrow Bold"),local("LiberationSansNarrow-Bold"),local("Nimbus Sans Narrow Bold"),local("NimbusSansNarrow-Bold"),local("Ubuntu Sans Condensed ExtraBold"),local("Noto Sans Condensed ExtraBold"),local("NotoSans-CondensedExtraBold"),local("DejaVu Sans Condensed Bold"),local("DejaVuSansCondensed-Bold"),local("DejaVu Sans Bold"),local("DejaVuSans-Bold")}
+/* Linux has none of the Windows faces the page is drawn for (Bahnschrift, Impact, Stencil). These stand in for them, from
+   fonts Linux systems come with: narrow ones first, then ordinary ones a size smaller, then the wide DejaVu. Each takes the
+   height and line spacing of the face it replaces, so no line sits lower, wraps sooner or gets cut. They come after the Windows
+   names everywhere, so Windows and macOS never get to them. */
+@font-face{font-family:"Slim Linux";font-weight:100 499;ascent-override:79%;descent-override:21%;line-gap-override:20%;src:local("Roboto Condensed Regular"),local("Roboto Condensed"),local("RobotoCondensed-Regular"),local("Liberation Sans Narrow Regular"),local("Liberation Sans Narrow"),local("LiberationSansNarrow-Regular"),local("Nimbus Sans Narrow Regular"),local("Nimbus Sans Narrow"),local("NimbusSansNarrow-Regular"),local("LiberationSansNarrow"),local("Noto Sans Condensed"),local("Noto Sans Condensed Regular"),local("NotoSans-Condensed"),local("Ubuntu Sans Condensed"),local("UbuntuSans-Condensed")}
+@font-face{font-family:"Slim Linux";font-weight:500 900;ascent-override:79%;descent-override:21%;line-gap-override:20%;src:local("Roboto Condensed Bold"),local("RobotoCondensed-Bold"),local("Liberation Sans Narrow Bold"),local("LiberationSansNarrow-Bold"),local("Nimbus Sans Narrow Bold"),local("NimbusSansNarrow-Bold"),local("Noto Sans Condensed Bold"),local("NotoSans-CondensedBold"),local("Ubuntu Sans Condensed Bold"),local("UbuntuSans-CondensedBold")}
+@font-face{font-family:"Slim Wide";font-weight:100 499;size-adjust:86%;ascent-override:91.9%;descent-override:24.4%;line-gap-override:23.3%;src:local("Liberation Sans Regular"),local("Liberation Sans"),local("LiberationSans-Regular"),local("Noto Sans Regular"),local("Noto Sans"),local("NotoSans-Regular"),local("Open Sans Regular"),local("Open Sans"),local("OpenSans-Regular"),local("Cantarell Regular"),local("Cantarell"),local("Cantarell-Regular"),local("Ubuntu Sans Regular"),local("Ubuntu Sans"),local("UbuntuSans-Regular"),local("Ubuntu Regular"),local("Ubuntu"),local("Ubuntu-Regular"),local("LiberationSans")}
+@font-face{font-family:"Slim Wide";font-weight:500 900;size-adjust:86%;ascent-override:91.9%;descent-override:24.4%;line-gap-override:23.3%;src:local("Liberation Sans Bold"),local("LiberationSans-Bold"),local("Noto Sans Bold"),local("NotoSans-Bold"),local("Open Sans Bold"),local("OpenSans-Bold"),local("Cantarell Bold"),local("Cantarell-Bold"),local("Ubuntu Sans Bold"),local("UbuntuSans-Bold"),local("Ubuntu Bold"),local("Ubuntu-Bold")}
+@font-face{font-family:"Slim DejaVu";font-weight:100 499;size-adjust:80%;ascent-override:98.8%;descent-override:26.2%;line-gap-override:25.0%;src:local("DejaVu Sans Condensed"),local("DejaVuSansCondensed"),local("DejaVu Sans"),local("DejaVuSans")}
+@font-face{font-family:"Slim DejaVu";font-weight:500 900;size-adjust:78%;ascent-override:101.3%;descent-override:26.9%;line-gap-override:25.6%;src:local("DejaVu Sans Condensed Bold"),local("DejaVuSansCondensed-Bold"),local("DejaVu Sans Bold"),local("DejaVuSans-Bold")}
+@font-face{font-family:"Poster Linux";font-weight:100 900;size-adjust:100%;ascent-override:92.0%;descent-override:22.0%;line-gap-override:8.0%;src:local("Anton"),local("Anton Regular"),local("Anton-Regular"),local("Oswald Bold"),local("Oswald-Bold"),local("Noto Sans Condensed ExtraBold"),local("NotoSans-CondensedExtraBold"),local("Roboto Condensed Bold"),local("RobotoCondensed-Bold"),local("Liberation Sans Narrow Bold"),local("LiberationSansNarrow-Bold"),local("Nimbus Sans Narrow Bold"),local("NimbusSansNarrow-Bold"),local("Noto Sans Condensed Bold"),local("NotoSans-CondensedBold"),local("Ubuntu Sans Condensed Bold"),local("UbuntuSans-CondensedBold")}
+@font-face{font-family:"Poster Wide";font-weight:100 900;size-adjust:86%;ascent-override:107.0%;descent-override:25.6%;line-gap-override:9.3%;src:local("Liberation Sans Bold"),local("LiberationSans-Bold"),local("Noto Sans Bold"),local("NotoSans-Bold"),local("Open Sans Bold"),local("OpenSans-Bold"),local("Cantarell Bold"),local("Cantarell-Bold"),local("Ubuntu Sans Bold"),local("UbuntuSans-Bold"),local("Ubuntu Bold"),local("Ubuntu-Bold")}
+@font-face{font-family:"Poster DejaVu";font-weight:100 900;size-adjust:78%;ascent-override:117.9%;descent-override:28.2%;line-gap-override:10.3%;src:local("DejaVu Sans Condensed Bold"),local("DejaVuSansCondensed-Bold"),local("DejaVu Sans Bold"),local("DejaVuSans-Bold")}
+@font-face{font-family:"Mono Linux";font-weight:100 599;size-adjust:97%;ascent-override:95.9%;descent-override:23.7%;line-gap-override:0%;src:local("DejaVu Sans Mono"),local("DejaVuSansMono"),local("Noto Sans Mono Regular"),local("Noto Sans Mono"),local("NotoSansMono-Regular"),local("Liberation Mono Regular"),local("Liberation Mono"),local("LiberationMono")}
+@font-face{font-family:"Mono Linux";font-weight:600 900;size-adjust:97%;ascent-override:95.9%;descent-override:23.7%;line-gap-override:0%;src:local("DejaVu Sans Mono Bold"),local("DejaVuSansMono-Bold"),local("Noto Sans Mono Bold"),local("NotoSansMono-Bold"),local("Liberation Mono Bold"),local("LiberationMono-Bold")}
+@font-face{font-family:"Body DejaVu";font-weight:100 599;size-adjust:88%;ascent-override:89.8%;descent-override:23.9%;line-gap-override:22.7%;src:local("DejaVu Sans"),local("DejaVuSans")}
+@font-face{font-family:"Body DejaVu";font-weight:600 900;size-adjust:82%;ascent-override:96.3%;descent-override:25.6%;line-gap-override:24.4%;src:local("DejaVu Sans Bold"),local("DejaVuSans-Bold")}
 :root{
   --red:#9e1616; --red-hi:#b81d1d; --red-lt:#ff8a76; --red-wash:rgba(158,22,22,.075);
   /* the empire's own colour (set from its flag by core.js; the State Wire red until then). Red itself only means "bad". */
@@ -21,14 +35,14 @@
   --phys:#2b6cb3; --soc:#0d8a6c; --eng:#d25d1c;
   --rule:rgba(18,17,16,.22); --rule2:rgba(18,17,16,.12);
   --t0:var(--ink); --t1:var(--ink); --t2:var(--ink2); --t3:var(--ink3); --t4:var(--ink4);
-  --mono:"Cascadia Mono","Cascadia Code",Consolas,"Lucida Console","JetBrains Mono","DejaVu Sans Mono","Noto Sans Mono","Liberation Mono",monospace;
-  --linux-cond:"Roboto Condensed","Liberation Sans Narrow","Nimbus Sans Narrow","Ubuntu Condensed","Noto Sans Condensed","DejaVu Sans Condensed";
-  --cond:"Bahnschrift Condensed",Bahnschrift,"Arial Narrow",var(--linux-cond),sans-serif;
-  --semi:"Bahnschrift SemiCondensed",Bahnschrift,"Arial Narrow",var(--linux-cond),sans-serif;
-  --ui:Bahnschrift,"Segoe UI","Ubuntu Sans",Ubuntu,"Noto Sans","Liberation Sans",sans-serif;
-  --head:"Poster",Impact,"Poster Linux",sans-serif;
-  --num:Impact,"Poster","Poster Linux",sans-serif;
-  --stamp:Stencil,Impact,"Poster Linux",sans-serif;
+  --mono:"Cascadia Mono","Cascadia Code",Consolas,"Lucida Console","JetBrains Mono","Mono Linux",monospace;
+  --linux-cond:"Slim Linux","Arial Narrow","Slim Wide","Slim DejaVu";   /* Linux answers "Arial Narrow" itself, unfitted */
+  --cond:"Bahnschrift Condensed",Bahnschrift,var(--linux-cond),sans-serif;
+  --semi:"Bahnschrift SemiCondensed",Bahnschrift,var(--linux-cond),sans-serif;
+  --ui:Bahnschrift,"Segoe UI","Ubuntu Sans",Ubuntu,"Noto Sans","Liberation Sans","Body DejaVu",sans-serif;
+  --head:"Poster",Impact,"Poster Linux","Poster Wide","Poster DejaVu",sans-serif;
+  --num:Impact,"Poster","Poster Linux","Poster Wide","Poster DejaVu",sans-serif;
+  --stamp:Stencil,Impact,"Poster Linux","Poster Wide","Poster DejaVu",sans-serif;
   --grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .32  0 0 0 0 .25  0 0 0 0 .18  0 0 0 .11 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   --speckle:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='s'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' seed='4'/%3E%3CfeColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -3.2 2.55'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23s)'/%3E%3C/svg%3E");
   --dots:radial-gradient(circle,rgba(18,17,16,.5) 1px,transparent 1.5px);
@@ -152,8 +166,8 @@ kbd{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 
 .ear-l{align-self:stretch;display:flex;align-items:center;padding-left:9px;background:var(--slab);color:var(--on-slab);font:700 10.5px/1 var(--cond);letter-spacing:.18em;transition:background .12s}
 .ear-r+.ear-r .ear-l{box-shadow:inset 0 1px 0 rgba(239,230,214,.18);margin-top:-1px;padding-top:1px}
 .ear-r:hover .ear-l,.ear-r[data-on] .ear-l{background:var(--acc);color:var(--on-acc)}
-.ear-v{display:flex;align-items:center;gap:6px;min-width:0;font:700 13px/1 var(--cond);letter-spacing:.04em;color:var(--ink);white-space:nowrap;overflow:hidden}
-.ear-v b{font:inherit;overflow:hidden;text-overflow:ellipsis;min-width:0;white-space:nowrap}
+.ear-v{display:flex;align-items:center;gap:6px;min-width:0;padding:2px 0;margin:-2px 0;font:700 13px/1 var(--cond);letter-spacing:.04em;color:var(--ink);white-space:nowrap;overflow:hidden}
+.ear-v b{font:inherit;overflow:hidden;text-overflow:ellipsis;min-width:0;white-space:nowrap;padding:2px 0;margin:-2px 0}
 .ear-v i{font-style:normal;color:var(--ink4)}
 .ear-v b.ear-f{font:600 12px/1 var(--mono);letter-spacing:0}
 .ear-v b.ask{color:var(--acc-tx);font-style:italic;letter-spacing:.02em}
@@ -534,6 +548,8 @@ body[data-status=load] .press{height:6px;background:repeating-linear-gradient(-4
 .ledger .row.neg .net{justify-self:end}
 .ledger .row.neg .net .dn{display:inline-block;background:var(--red);color:var(--on-acc);padding:1px 6px;font-weight:700}
 .ledger .hd,.cols .hd{display:grid;grid-template-columns:22px minmax(0,1fr) 9ch 10ch;gap:12px;white-space:nowrap;font:700 11.5px/1 var(--cond);letter-spacing:.15em;color:var(--ink3);padding:0 0 7px;border-bottom:1.5px solid var(--ink)}
+/* the two figure columns are as wide as in the rows, so STOCK stands over its numbers */
+.ledger .hd{grid-template-columns:22px minmax(0,1fr) 74px 82px}
 .ledger .hd span:nth-child(n+3){text-align:right}
 
 /* research now */
