@@ -221,11 +221,12 @@ pub fn render(r: &Report, cfg: &ExportConfig) -> String {
                     let size_pct = ((m / setting - 1.0) * 100.0).round();
                     let _ = writeln!(
                         o,
-                        "_Cost for you = the game-file base cost × {}: {}empire size {} adds {}%. Time left is at this month's research income with your research speed bonus._",
+                        "_Cost for you = the game-file base cost × {}: {}empire size {} adds {}%.{} Time left is at this month's research income with your research speed bonus._",
                         format!("{:.2}", m).trim_end_matches('0').trim_end_matches('.'),
                         if (setting - 1.0).abs() > 1e-9 { format!("galaxy tech cost setting ×{}, ", f.n(setting)) } else { String::new() },
                         f.n(size),
-                        size_pct
+                        size_pct,
+                        difficulty_text(rs)
                     );
                 }
                 _ => {
@@ -395,9 +396,14 @@ pub fn render(r: &Report, cfg: &ExportConfig) -> String {
             }
         };
         if cfg.fleets.show_military {
+            let arks = if fl.arkship_power > 0.0 {
+                format!(", {} of it your arkships", f.n(fl.arkship_power))
+            } else {
+                String::new()
+            };
             let _ = writeln!(
                 o,
-                "### Military fleets ({}, total fleet power {})",
+                "### Military fleets ({}, total fleet power {}{arks})",
                 fl.military.len(),
                 f.n(fl.total_military_power)
             );
@@ -877,6 +883,28 @@ fn render_planet(
             let _ = writeln!(o);
         }
     }
+}
+
+/// " Grand Admiral adds 30% per tier (tier 5: +150%), and each level of a repeatable tech
+/// makes the next one dearer." Empty when neither applies.
+fn difficulty_text(rs: &ResearchSection) -> String {
+    let mut out = String::new();
+    if rs.cost_step > 0.0 {
+        let _ = write!(
+            out,
+            " {} difficulty adds {}% per tier (tier 5: +{}%).",
+            rs.difficulty.as_deref().unwrap_or("The"),
+            (rs.cost_step * 100.0 * 10.0).round() / 10.0,
+            (rs.cost_step * 500.0).round()
+        );
+    }
+    if !rs.repeatable_levels.is_empty() {
+        out.push_str(" Each level of a repeatable tech makes its next one cost more.");
+    }
+    if rs.nomadic {
+        out.push_str(" Research your ships pick up at waystations comes on top of the monthly figure, so techs can finish sooner.");
+    }
+    out
 }
 
 fn progress_cell(c: &crate::report::CurrentResearch, f: &Fmt) -> String {

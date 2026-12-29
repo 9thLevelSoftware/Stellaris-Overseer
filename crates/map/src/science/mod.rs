@@ -1642,11 +1642,20 @@ fn rift_story(cx: &Ctx, look: &Look, all: &[Find]) -> Option<RiftStory> {
         .as_ref()
         .and_then(|r| r.cost_mult)
         .unwrap_or(1.0);
+    let step = stellaris_techtree::pace::difficulty_step(cx.game, &cx.snap.galaxy);
     let lab = (!known)
-        .then(|| cx.game.techs.get(key).and_then(|t| t.cost))
+        .then(|| cx.game.techs.get(key))
         .flatten()
+        .and_then(|t| {
+            let price = stellaris_techtree::pace::price(t, 0, mult, step)?;
+            let by_field: f64 = (t.categories.iter())
+                .map(|c| look.mods.get(&format!("category_{c}_research_speed_mult")))
+                .sum();
+            let speed = stellaris_techtree::mods::research_speed(look.mods, "physics") + by_field;
+            Some(price / (1.0 + speed).max(0.05))
+        })
         .zip(look.month.get("physics_research").filter(|m| **m > 0.0))
-        .map(|(c, m)| c * mult * if study.is_some() { 0.75 } else { 1.0 } / m);
+        .map(|(c, m)| c * if study.is_some() { 0.75 } else { 1.0 } / m);
     let rivals =
         cx.g.countries
             .values()

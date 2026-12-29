@@ -112,7 +112,7 @@
       const ships = mil.reduce((s, f) => s + (f.ship_total || 0), 0);
       const m = Math.max(...mil.map(f => f.power || 0), 1e-9);
       out.push(`<section class="box mil">${H.ttl('Military', '<a data-act="view:military" href="#military">FLEETS ▸</a>')}
-        <div class="hero"><b>${H.sh(fl.total_military_power)}</b><span>TOTAL FLEET POWER<br>${mil.length} FLEETS · ${ships} SHIPS</span></div>
+        <div class="hero"><b>${H.sh(fl.total_military_power)}</b><span>TOTAL FLEET POWER<br>${mil.length} FLEETS · ${ships} SHIPS${fl.arkship_power > 0 ? ' · ARKSHIPS' : ''}</span></div>
         <div class="fl">${mil.slice(0, 5).map(f => `<div class="row" data-act="fleet:${f.id}" tabindex="0" role="button" title="${esc(f.name)}: power ${A.num(f.power)} · ${f.ship_total} ships"><span class="nm">${esc(f.name.replace(/^Strike Force /, 'SF '))}</span>${H.bar((f.power || 0) / m)}<span class="v">${H.sh(f.power)}</span></div>`).join('') || '<div class="empty">No military fleets</div>'}
         ${mil.length > 5 ? `<div class="faint" style="font-size:12px;margin-top:6px">+ ${mil.length - 5} more</div>` : ''}</div>
       </section>`);
@@ -132,7 +132,7 @@
     const t = a.researching, rn = A.researchNet(st, a.area), tt = t && tech(t.key);
     const head = `<div class="ah">${resIcon(a.area + '_research')}${esc(up(a.name))}<span class="v" title="Research a month">${H.sg(rn)}<span class="faint"> a month</span></span></div>`;
     if (!t) return `<div class="ra">${head}<span class="ti none" style="width:44px;height:44px">!</span><div><div class="tname">NOTHING BEING RESEARCHED</div><div class="pt">Pick one of the offered techs in the game</div></div></div>`;
-    return `<div class="ra" data-act="tech:${esc(t.key)}" tabindex="0" role="button" title="Open in the tech tree">${head}${H.ti(tt, 44)}<div><div class="tname">${esc(t.name)}</div><div class="pt" title="${esc(TT.costWhy(tt || t))}">${esc(TT.progressText(tt || t, rn))} · tier ${t.tier}</div></div></div>`;
+    return `<div class="ra" data-act="tech:${esc(t.key)}" tabindex="0" role="button" title="Open in the tech tree">${head}${H.ti(tt, 44)}<div><div class="tname">${esc(t.name)}</div><div class="pt" title="${esc(TT.costWhy(tt || t))}">${esc(TT.progressText(tt || t, rn))} · tier ${t.tier}</div></div></div>`;
   }
 
   // outposts, or a nomad's waystations: they own no systems, so they have no outposts
@@ -236,7 +236,7 @@
     const gsum = rows.filter(r => r.v > 0 && !r.stored).reduce((s, r) => s + r.v, 0), usum = -rows.filter(r => r.v < 0).reduce((s, r) => s + r.v, 0);
     const mx = Math.max(1e-9, ...rows.map(r => Math.abs(r.v)));
     return `<section class="box meg">${H.ttl('Megastructures', '<a data-act="view:megastructures" href="#megastructures">ALL ▸</a>')}
-      ${rows.length ? `<div class="bars mgf">${rows.map(r => `<div class="row" title="${esc(named(r.o.kind))}: ${r.stored ? 'about ' + A.num(r.v, 1) + " a month into the waystation there, by the game's rules" : r.v > 0 ? '+' + A.num(r.v, 1) + ' a month through its deposits' : A.num(-r.v, 1) + ' upkeep a month'}"><span class="nm">${esc(named(r.o.kind))}<small>${esc(r.o.system || '')}${r.stored ? ' · into your waystation, est.' : ''}</small></span>${H.bar(Math.abs(r.v) / mx, '', r.v > 0 ? '█' : '▓')}<span class="v b1">${r.v > 0 ? '+' : '−'}${A.short(Math.abs(r.v))}</span></div>`).join('')}</div>
+      ${rows.length ? `<div class="bars mgf">${rows.map(r => `<div class="row" title="${esc(named(r.o.kind))}: ${r.stored ? 'about ' + A.num(r.v, 1) + " a month into the waystation there, by the game's rules" : r.v > 0 ? '+' + A.num(r.v, 1) + ' a month through its deposits' : A.num(-r.v, 1) + ' upkeep a month'}"><span class="nm">${esc(named(r.o.kind))}<small>${esc(r.o.system || '')}${r.stored ? ' · waystation' : ''}</small></span>${H.bar(Math.abs(r.v) / mx, '', r.v > 0 ? '█' : '▓')}<span class="v b1">${r.v > 0 ? '+' : '−'}${A.short(Math.abs(r.v))}</span></div>`).join('')}</div>
         ${gsum ? `<div class="note">+${A.short(gsum)}${mining ? ` of the ${A.short(mining)} under Mining Deposits` : ''} comes from your megastructures: the game books their output there.</div>` : ''}
         ${usum ? `<div class="note">Their upkeep, ${A.short(usum)} a month, is under Megastructures in Where it goes.</div>` : ''}`
       : `<div class="empty">Your megastructures make and cost no ${esc(x.name || 'of this')}</div>`}
@@ -450,7 +450,7 @@
     if (nomad) bases.sort((a, b) => (a.nomad !== 'ark') - (b.nomad !== 'ark'));
     const nvM = e.naval_capacity_max, nvC = e.naval_capacity_used;
     out.push(rail('Military', `Order of battle · <b>${date}</b>`, `<div class="tots">
-      <div class="ro key"><b title="${fl ? A.num(fl.total_military_power, 0) : ''}">${fl ? H.sh(fl.total_military_power) : H.na()}</b><span>Total fleet power</span></div>
+      <div class="ro key"><b title="${fl ? A.num(fl.total_military_power, 0) + (fl.arkship_power > 0 ? `, ${A.num(fl.arkship_power, 0)} of it your arkships` : '') : ''}">${fl ? H.sh(fl.total_military_power) : H.na()}</b><span>Total fleet power</span></div>
       <div class="ro"><b>${mil.length}</b><span>Military fleets</span></div>
       <div class="ro"><b>${ships}</b><span>Warships</span></div>
       <div class="ro"${nvTile(e)}><b>${H.n(nvC)}<small>/ ${nvM == null ? `<span class="na" title="${H.NF}">–</span>` : A.num(nvM, 0)}</small></b><span>Naval capacity${e.naval ? ' ▸' : ''}</span>${nvM ? H.bar(nvC / nvM, nvC > nvM ? 'hot' : '') : ''}</div>
@@ -519,7 +519,7 @@
       const flags = x => `T${x.tier}${x.rare ? ' · ◊ rare' : ''}${x.dangerous ? ' · ‼ dangerous' : ''}${x.cost != null ? ' · ' + A.num(TT.costFor(tech(x.key) || x), 0) + (TT.monthsFor(tech(x.key) || x, rn) != null ? ' · ' + TT.timeText(TT.monthsFor(tech(x.key) || x, rn)) : '') : ''}`;
       out.push(`<section class="box rarea" style="grid-area:a${i}">${H.ttl(a.name)}
         <div class="rh${P ? ' pc-rh' : ''}">${resIcon(a.area + '_research', '')}<div class="ro m"><b>${H.sg(rn)}</b><span>Research a month</span></div>${P ? P.head(a.area) : ''}<span class="ar ${a.auto_research ? 'on' : ''}">AUTO-RESEARCH ${a.auto_research ? 'ON' : 'OFF'}</span></div>${P ? P.lines(a.area) : ''}
-        ${t ? `<div class="cur" data-act="tech:${esc(t.key)}" tabindex="0" role="button" title="Open in the tech tree">${H.ti(tt, 64)}<span class="lbl">RESEARCHING</span><b>${esc(t.name)}</b><span class="pt" title="${esc(TT.costWhy(tt || t))}">${esc(TT.progressText(tt || t, rn))} · tier ${t.tier}</span></div>`
+        ${t ? `<div class="cur" data-act="tech:${esc(t.key)}" tabindex="0" role="button" title="Open in the tech tree">${H.ti(tt, 64)}<span class="lbl">RESEARCHING</span><b>${esc(t.name)}</b><span class="pt" title="${esc(TT.costWhy(tt || t))}">${esc(TT.progressText(tt || t, rn))} · tier ${t.tier}</span></div>`
           : `<div class="cur"><span class="ti none" style="width:64px;height:64px">!</span><span class="lbl">RESEARCHING</span><b>NOTHING</b><span class="pt">Pick one of the offered techs in the game</span></div>`}
         ${a.queued.length ? `<div class="sub">QUEUED NEXT<span class="r">${a.queued.length}</span></div><div class="tl">${a.queued.map(x => row(x, flags(x))).join('')}</div>` : ''}
         <div class="sub">◆ OFFERED NOW<span class="r">${a.options.length}</span></div><div class="tl">${a.options.length ? a.options.map(x => row(x, flags(x))).join('') : '<div class="empty">None recorded</div>'}</div>

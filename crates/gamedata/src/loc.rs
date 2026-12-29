@@ -67,6 +67,52 @@ impl Localisation {
         self.entries.len() - before
     }
 
+    /// Fills in the names that depend on the ideology the empire adopted (Willpower DLC), as
+    /// `GetEthicNoun` and `GetCulturalEnvoyName` do in common/scripted_loc: "Citadel of
+    /// [owner.ideology.GetEthicNoun]" is a Citadel of Materialism, and a materialist empire's
+    /// cultural envoys are Academy Ships. `kind` is the ideology's type, such as `materialist`
+    /// or `xenophobe_militarist`.
+    pub fn name_ideology(&mut self, kind: Option<&str>) {
+        const NOUNS: [(&str, &str); 8] = [
+            ("spiritualist", "spiritualism_cap"),
+            ("materialist", "materialism_cap"),
+            ("militarist", "militarism_cap"),
+            ("pacifist", "pacifism_cap"),
+            ("authoritarian", "authoritarianism_cap"),
+            ("egalitarian", "egalitarianism_cap"),
+            ("xenophobe", "xenophobia_cap"),
+            ("xenophile", "xenophilia_cap"),
+        ];
+        // a xenophobe ideology's type says its second ethic too
+        let ethic = kind.and_then(|k| k.split('_').next()).unwrap_or("");
+        let noun = (NOUNS.iter())
+            .find(|(e, _)| *e == ethic)
+            .and_then(|(_, key)| self.text(key))
+            .or_else(|| self.text("concept_ideology"))
+            .unwrap_or_else(|| "Ideology".to_string());
+        let envoy = |plural: &str| {
+            let own = format!("cultural_envoy_{ethic}{plural}");
+            let key = if self.contains(&own) {
+                own
+            } else {
+                format!("cultural_envoy_default{plural}")
+            };
+            format!("${key}$")
+        };
+        let words = [
+            ("[owner.ideology.GetEthicNoun]", noun),
+            ("[GetCulturalEnvoyName]", envoy("")),
+            ("[GetCulturalEnvoyNamePlural]", envoy("_plural")),
+        ];
+        for v in self.entries.values_mut() {
+            for (token, word) in &words {
+                if v.contains(token) {
+                    *v = v.replace(token, word);
+                }
+            }
+        }
+    }
+
     fn load_files(mut files: Vec<std::path::PathBuf>) -> Result<Self> {
         // Files in a `replace` folder win over normal ones.
         files.sort_by_key(|p| {
@@ -447,6 +493,37 @@ pub fn roman(mut n: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_follow_the_ideology() {
+        let src = concat!(
+            " building_ideological_citadel: \"Citadel of [owner.ideology.GetEthicNoun]\"\n",
+            " cultural_envoy_ship: \"$cultural_envoy$\"\n",
+            " cultural_envoy: \"[GetCulturalEnvoyName]\"\n",
+            " cultural_envoy_default: \"Cultural Envoy\"\n",
+            " cultural_envoy_materialist: \"Academy Ship\"\n",
+            " materialism_cap: \"Materialism\"\n",
+            " xenophobia_cap: \"Xenophobia\"\n",
+        );
+        let named = |kind: Option<&str>| {
+            let mut l = Localisation::from_text(src);
+            l.name_ideology(kind);
+            (
+                l.display("building_ideological_citadel"),
+                l.display("cultural_envoy_ship"),
+            )
+        };
+        let is = |a: &str, b: &str| (a.to_string(), b.to_string());
+        assert_eq!(
+            named(Some("materialist")),
+            is("Citadel of Materialism", "Academy Ship")
+        );
+        assert_eq!(
+            named(Some("xenophobe_militarist")),
+            is("Citadel of Xenophobia", "Cultural Envoy")
+        );
+        assert_eq!(named(None), is("Citadel of Ideology", "Cultural Envoy"));
+    }
 
     fn loc() -> Localisation {
         Localisation::from_text(

@@ -332,9 +332,9 @@ impl Ctx<'_> {
         let allies = if ids.len() > 1 { " with allies" } else { "" };
         match self.side_word(ids, total).as_deref() {
             None => format!(
-                "Fleet {}{allies}: {}% of yours",
+                "Fleet {}{allies}: {} yours",
                 k(total),
-                pct(total, self.our_power)
+                share(total, self.our_power)
             ),
             Some("Unknown") => format!("Fleet{allies} unknown: {}", self.unknown_why()),
             Some(w) => format!("Fleet{allies} {} ({w})", fog::meaning(w)),
@@ -406,11 +406,23 @@ impl Ctx<'_> {
 
 /// "1.2k" for thousands, plain otherwise.
 pub fn k(v: f64) -> String {
-    if v >= 1000.0 {
+    if v >= 999_950.0 {
+        let s = format!("{:.1}M", v / 1_000_000.0);
+        s.replace(".0M", "M")
+    } else if v >= 1000.0 {
         let s = format!("{:.1}k", v / 1000.0);
         s.replace(".0k", "k")
     } else {
         format!("{}", v.round() as i64)
+    }
+}
+
+/// "42% of", or "140×" from ten times on.
+pub fn share(a: f64, b: f64) -> String {
+    if b > 0.0 && a >= 10.0 * b {
+        format!("{}×", (a / b).round())
+    } else {
+        format!("{}% of", pct(a, b))
     }
 }
 
@@ -944,6 +956,17 @@ fn build_from(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn big_fleets_read_well() {
+        assert_eq!(k(853.0), "853");
+        assert_eq!(k(13_200.0), "13.2k");
+        assert_eq!(k(41_327_293.0), "41.3M");
+        assert_eq!(k(999_960.0), "1M");
+        assert_eq!(share(13_200.0, 23_000.0), "57% of");
+        assert_eq!(share(41_327_293.0, 296_073.0), "140×");
+        assert_eq!(share(100.0, 0.0), "0% of");
+    }
 
     #[test]
     fn stations_of_others_do_not_take_a_system() {

@@ -590,7 +590,15 @@ pub fn creatures(cx: &Ctx) -> Creatures {
                 .is_some_and(|o| NOMAD_ORIGINS.contains(&o.key.as_str()))
         }),
         founder_class: gp.founder_class.clone(),
-        menace: gp.menace.clone(),
+        // every crisis level reached gives all its menace perks
+        menace: (gp.menace.iter())
+            .chain(
+                (snap.crisis_levels.iter())
+                    .filter_map(|l| cx.game.modifiers.crisis_levels.get(l))
+                    .flatten(),
+            )
+            .cloned()
+            .collect(),
         fc: gp
             .first_contacts
             .iter()

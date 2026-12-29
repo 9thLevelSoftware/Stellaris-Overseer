@@ -13,7 +13,7 @@
   X.lastFile = null;  // or the fallen empire
   X.fileTab = 'glance';   // the part of its record on show
   X.lastSw = {names: false, blocs: false};   // the map's two switches, carried over a change of the Other empires setting
-  X.k = v => v == null ? '–' : Math.abs(v) >= 1000 ? (v / 1000).toFixed(Math.abs(v) >= 10000 ? 0 : 1).replace(/\.0$/, '') + 'k' : String(Math.round(v));
+  X.k = v => v == null ? '–' : Math.abs(v) >= 999500 ? (v / 1e6).toFixed(1).replace(/\.0$/, '') + 'M' : Math.abs(v) >= 1000 ? (v / 1000).toFixed(Math.abs(v) >= 10000 ? 0 : 1).replace(/\.0$/, '') + 'k' : String(Math.round(v));
   X.sg = v => (v > 0 ? '+' : v < 0 ? '−' : '') + X.k(Math.abs(v));
   X.num = v => Math.round(v).toLocaleString('en-US');
   X.ico = (k, cls) => H.img('resources', k, cls || 'g-ri') || `<i class="g-ri none"></i>`;
@@ -158,7 +158,8 @@
     h += X.facts(b.facts);
     if (b.act) h += `<p class="g-act"><span>Do</span>${esc(b.act)}</p>`;
     const t = d.defBy.get(b.id);
-    if (t) h += `<button class="g-link" data-def="${t.id}">Where to put the forts →</button>`;
+    // a nomad has no systems to build forts in
+    if (t && !X.nomad()) h += `<button class="g-link" data-def="${t.id}">Where to put the forts →</button>`;
     if (b.move && d.moveBy.has(b.move)) { const m = d.moveBy.get(b.move); h += `<button class="g-link" data-move="${m.id}">${m.verdict === 'skip' ? 'Why not attack them' : 'The move'}: ${esc(m.title)} →</button>`; }
     if (b.event && d.evBy.has(b.event)) h += `<button class="g-link" data-ev="${b.event}">${esc(d.evBy.get(b.event).title)} →</button>`;
     // a marauder clan is an empire, not a monster: its fleets, what hurts them and what you can do with it live here

@@ -69,6 +69,32 @@ pub struct Amount {
     pub amount: f64,
 }
 
+/// Whose fleet power holds more than its warships, for a note under the totals.
+pub fn power_notes(e: &EmpiresSection) -> Vec<String> {
+    let all = std::iter::once(&e.you).chain(e.groups.iter().flat_map(|g| g.empires.iter()));
+    let mut out = Vec::new();
+    for c in all {
+        if c.special_power > 0.0 {
+            let ships: Vec<String> = (c.special_ships.iter())
+                .map(|h| format!("{} {}", h.count, h.name))
+                .collect();
+            out.push(format!(
+                "{} includes {} of special ships ({}), which the game leaves out of an empire's fleet power.",
+                if c.you { "Your fleet power" } else { c.name.as_str() },
+                c.special_power.round(),
+                ships.join(", ")
+            ));
+        }
+        if c.you && c.arkship_power > 0.0 {
+            out.push(format!(
+                "Your arkships are {} of your fleet power, as the game counts them.",
+                c.arkship_power.round()
+            ));
+        }
+    }
+    out
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct HullCount {
     pub key: String,
@@ -344,7 +370,16 @@ pub struct EmpireCard {
     pub communications: bool,
     pub intel: Option<i64>,
     pub flag: bool,
+    /// Fleet power: the game's own figure and `special_power`.
     pub power: Option<f64>,
+    /// The part of `power` in special ships (Behemoths, Colossi...), which the game leaves out
+    /// of an empire's fleet power, and which ships those are.
+    pub special_power: f64,
+    pub special_ships: Vec<HullCount>,
+    /// The part of `power` in a nomad's arkships.
+    pub arkship_power: f64,
+    /// The Galactic Community declared it the Crisis.
+    pub declared_crisis: bool,
     /// Rank by fleet power among all listed countries (1 = strongest).
     pub power_rank: Option<usize>,
     pub station_power: f64,
@@ -908,7 +943,8 @@ pub fn empires(snap: &Snapshot, game: &GameData) -> Option<EmpiresSection> {
             .map(|e| n.template(&e.header.name))
             .unwrap_or_else(|| format!("Country {id}"))
     };
-    let power = |id: u64| by_id.get(&id).and_then(|e| e.military_power).unwrap_or(0.0);
+    let strength = |e: &EmpireRecord| e.military_power.map(|p| p + e.special_power);
+    let power = |id: u64| by_id.get(&id).and_then(|e| strength(e)).unwrap_or(0.0);
     let links = Links::new(d);
     let say = |key: &str, caller: u64, who: Option<u64>| {
         call_words(game, &links, &name, key, caller, who)
@@ -923,7 +959,7 @@ pub fn empires(snap: &Snapshot, game: &GameData) -> Option<EmpiresSection> {
     let mut ranked: Vec<(u64, f64)> = d
         .empires
         .iter()
-        .map(|e| (e.header.country.0, e.military_power.unwrap_or(0.0)))
+        .map(|e| (e.header.country.0, strength(e).unwrap_or(0.0)))
         .collect();
     ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
     let rank_of: HashMap<u64, usize> = ranked
@@ -965,6 +1001,12 @@ pub fn empires(snap: &Snapshot, game: &GameData) -> Option<EmpiresSection> {
             })
             .collect();
         hulls.sort_by_key(|h| hull_rank(&h.key));
+        let special: Vec<HullCount> = (hulls.iter())
+            .filter_map(|h| {
+                let count = *e.special_hulls.get(&h.key)?;
+                (e.special_power > 0.0).then(|| HullCount { count, ..h.clone() })
+            })
+            .collect();
         let designs = e
             .designs
             .iter()
@@ -1038,6 +1080,9 @@ pub fn empires(snap: &Snapshot, game: &GameData) -> Option<EmpiresSection> {
 
         let war = (!you && declarable(&e.country_type)).then(|| {
             let mut blocked = Vec::new();
+            if at_war.contains(&id) {
+                blocked.push("You are already at war with them".into());
+            }
             if let Some(t) = ties.iter().find(|t| t.starts_with("Truce")) {
                 blocked.push(t.clone());
             }
@@ -1166,7 +1211,11 @@ pub fn empires(snap: &Snapshot, game: &GameData) -> Option<EmpiresSection> {
             communications,
             intel: e.intel,
             flag: e.header.flag.is_some(),
-            power: e.military_power,
+            power: strength(e),
+            special_power: e.special_power,
+            special_ships: special,
+            arkship_power: e.arkship_power,
+            declared_crisis: e.declared_crisis,
             power_rank: rank_of.get(&id).copied(),
             station_power: e.station_power,
             economy_power: e.economy_power,

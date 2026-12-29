@@ -9,6 +9,7 @@ pub mod megastructures;
 pub mod people;
 pub mod planets;
 pub mod science;
+pub mod states;
 pub mod territory;
 pub mod timeline;
 
@@ -138,19 +139,27 @@ pub fn snapshot(save: &LoadedSave, player_override: Option<u64>) -> Result<Snaps
                 .collect()
         })
         .unwrap_or_default();
-    // `country.<id>.timed_modifier.items`: modifiers on the empire itself (static_modifiers).
-    let country_modifiers: Vec<String> = country
-        .path_block(&["timed_modifier", "items"])
-        .map(|items| {
-            items
-                .items
-                .iter()
-                .filter_map(|n| n.as_block())
-                .chain(items.fields.iter().filter_map(|f| f.value.as_block()))
-                .filter_map(|b| b.string("modifier"))
-                .collect()
-        })
-        .unwrap_or_default();
+    // `country.<id>.timed_modifier.items`: modifiers on the empire itself (static_modifiers),
+    // with `multiplier` where one doesn't count in full.
+    let mut country_modifiers: Vec<String> = Vec::new();
+    let mut country_modifier_mults: BTreeMap<String, f64> = BTreeMap::new();
+    if let Some(items) = country.path_block(&["timed_modifier", "items"]) {
+        for b in items
+            .items
+            .iter()
+            .filter_map(|n| n.as_block())
+            .chain(items.fields.iter().filter_map(|f| f.value.as_block()))
+        {
+            let Some(m) = b.string("modifier") else {
+                continue;
+            };
+            if let Some(x) = b.f64("multiplier").filter(|x| *x != 1.0) {
+                country_modifier_mults.insert(m.clone(), x);
+            }
+            country_modifiers.push(m);
+        }
+    }
+    let states = states::states(gs, &country, player.country.0)?;
     let market = market_prices(gs, player.country.0);
     // `council_positions.council_positions`: the player's council seats and who holds them.
     let mut council = Vec::new();
@@ -345,6 +354,14 @@ pub fn snapshot(save: &LoadedSave, player_override: Option<u64>) -> Result<Snaps
         megastructure_state,
         country_variables,
         country_modifiers,
+        country_modifier_mults,
+        situations: states.situations,
+        ideology: states.ideology,
+        wayline_partners: country
+            .path_block(&["waystation_networks_manager", "connected_countries"])
+            .map(|b| b.items_u64())
+            .unwrap_or_default(),
+        crisis_levels: states.crisis_levels,
         market,
         council,
         ruler,
@@ -374,10 +391,6 @@ pub fn snapshot(save: &LoadedSave, player_override: Option<u64>) -> Result<Snaps
         human_countries: list_players(gs)
             .map(|v| v.into_iter().map(|p| p.country.0).collect())
             .unwrap_or_default(),
-        ideologies: gs
-            .database(&["ideologies", "ideologies"])
-            .map(|db| db.keys().len())
-            .unwrap_or(0),
         diplomacy,
         megastructures,
         megastructures_building,

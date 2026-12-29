@@ -197,6 +197,15 @@ pub struct TechTree {
     /// tech cost setting × (1 + EMPIRE_SIZE_TECH_COST_PENALTY × (empire size −
     /// EMPIRE_SIZE_BASE)). None without a save.
     pub cost_mult: Option<f64>,
+    /// How much more a tech costs per tier ([`crate::pace::difficulty_step`]), and the
+    /// difficulty that comes from.
+    #[serde(default)]
+    pub cost_step: f64,
+    #[serde(default)]
+    pub difficulty: Option<String>,
+    /// A nomad: the research its ships pick up at waystations comes on top of the monthly one.
+    #[serde(default)]
+    pub nomadic: bool,
     pub empire_size: Option<f64>,
     /// The galaxy setting `technology` (tech cost slider).
     pub cost_setting: Option<f64>,
@@ -374,6 +383,24 @@ pub fn research_speed(
         }
     }
     cats.retain(|_, v| *v != 0.0);
+    // a source that gives every area the same says so once
+    let areas = |scope: &str| ["physics", "society", "engineering"].contains(&scope);
+    let every: Vec<(String, String, f64)> = (sources.iter())
+        .filter(|(n, scope, v)| {
+            scope == "physics"
+                && (sources.iter())
+                    .filter(|(m, s, w)| areas(s) && m == n && w == v)
+                    .count()
+                    == 3
+        })
+        .map(|(n, _, v)| (n.clone(), "all".to_string(), *v))
+        .collect();
+    sources
+        .retain(|(n, scope, v)| !(areas(scope) && every.iter().any(|(m, _, w)| m == n && w == v)));
+    let at = (sources.iter())
+        .position(|(_, scope, _)| scope != "all")
+        .unwrap_or(sources.len());
+    sources.splice(at..at, every);
     (area, cats, sources)
 }
 
@@ -701,6 +728,9 @@ pub fn analyse(snap: Option<&Snapshot>, game: &GameData, dlc: &DlcConfig) -> Tec
             let size = s.economy.empire_size?;
             Some(crate::pace::size_cost_mult(game, &s.galaxy, size))
         }),
+        cost_step: snap.map_or(0.0, |s| crate::pace::difficulty_step(game, &s.galaxy)),
+        nomadic: snap.is_some_and(|s| s.empire.nomadic),
+        difficulty: snap.and_then(|s| crate::pace::difficulty_name(&s.galaxy)),
         speed: speed.0,
         category_speed: speed.1,
         speed_sources: speed.2,

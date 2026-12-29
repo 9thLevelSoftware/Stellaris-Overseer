@@ -63,6 +63,8 @@ pub fn run(cli: &Cli, copy_flag: bool, format_flag: Option<&str>, once: bool) ->
         }
         *last_sig = Some(sig);
         let snap = stellaris_save::snapshot(&save, cfg.raw.player_country)?;
+        game.loc
+            .name_ideology(snap.ideology.as_ref().map(|i| i.kind.as_str()));
         let export_cfg = ExportConfig::load_or_default(cfg.export_config.as_deref())?;
         let text = stellaris_export::render(&snap, game, &export_cfg, format);
         write_atomic(&outputs.export_file, text.as_bytes())?;

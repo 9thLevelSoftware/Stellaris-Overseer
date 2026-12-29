@@ -307,6 +307,12 @@ pub fn limit(
             .power
             .or_else(|| g.countries.get(&c.id).and_then(|x| x.military_power))
             .unwrap_or(0.0);
+        // the game's words for a fleet leave special ships out, so they'd give them away
+        let real = if v >= NEED_EXACT {
+            real
+        } else {
+            (real - c.special_power).max(0.0)
+        };
         let k = if v >= NEED_EXACT {
             Known::Exact
         } else if v >= NEED_WORD {
@@ -577,6 +583,11 @@ pub fn limit(
                 c.adjective = None;
             }
             c.power = c.power.map(|p| est(c.id, p));
+            if !matches!(fog.power(c.id), Known::Exact) {
+                c.special_power = 0.0;
+                c.special_ships.clear();
+                c.arkship_power = 0.0;
+            }
             if !fog.sees_federation(c.id) {
                 c.federation = None;
             }

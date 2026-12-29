@@ -58,6 +58,23 @@ pub struct Snapshot {
     /// `country.<player>.timed_modifier`: modifiers on the empire itself, by static modifier key.
     #[serde(default)]
     pub country_modifiers: Vec<String>,
+    /// Those of `country_modifiers` that don't count in full (`items[].multiplier`), and how
+    /// much of each does.
+    #[serde(default)]
+    pub country_modifier_mults: BTreeMap<String, f64>,
+    /// `situations.situations` with the player as `country`.
+    #[serde(default)]
+    pub situations: Vec<Situation>,
+    /// The ideology the player's empire has adopted (Willpower DLC).
+    #[serde(default)]
+    pub ideology: Option<Ideology>,
+    /// `country.<player>.waystation_networks_manager.connected_countries`: the empires a nomad's
+    /// waylines count for (itself, and those it has a Wayline Pact with).
+    #[serde(default)]
+    pub wayline_partners: Vec<u64>,
+    /// `country.<player>.crisis_progression.level`: every level reached on a crisis path.
+    #[serde(default)]
+    pub crisis_levels: Vec<String>,
     /// `market`: today's price changes on the market the player trades on.
     #[serde(default)]
     pub market: Option<MarketPrices>,
@@ -81,10 +98,6 @@ pub struct Snapshot {
     /// Countries a human plays (the save's `player` block); every other empire is the AI.
     #[serde(default)]
     pub human_countries: Vec<u64>,
-    /// How many ideologies the galaxy has (`ideologies.ideologies`); with none,
-    /// no empire has ideology tenets.
-    #[serde(default)]
-    pub ideologies: usize,
     /// The systems whose planets and deposits the player knows: medium intel or better, now or
     /// before (`highest_intel_level` of 2 or more). None when the save has no such list.
     #[serde(skip)]
@@ -93,6 +106,26 @@ pub struct Snapshot {
     pub diplomacy: crate::extract::empires::Diplomacy,
     /// Things that could not be read, for the user to know.
     pub notes: Vec<String>,
+}
+
+/// A situation of the player's empire (`situations.situations.<id>`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Situation {
+    /// `type`, a key of common/situations.
+    pub kind: String,
+    /// `stage`: which of its stages it is in, counted from 0. A missing one is 0.
+    pub stage: usize,
+    pub approach: Option<String>,
+}
+
+/// The ideology an empire has adopted (`ideologies.ideologies.<id>` with the empire in
+/// `adopting_countries`), with its tenets (`tenets.<id>`, named by `tenet_info[].tenet`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Ideology {
+    /// `type`: `materialist`, `xenophobe_militarist`, ...
+    pub kind: String,
+    /// (tenet key, tier from 1)
+    pub tenets: Vec<(String, i64)>,
 }
 
 /// A planet, moon, asteroid or star in one of the player's systems.

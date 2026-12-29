@@ -112,6 +112,9 @@ struct Known {
     intel: BTreeMap<u64, i64>,
     met: BTreeMap<u64, bool>,
     real: BTreeMap<u64, f64>,
+    /// The part of `real` in special ships. The game's words for a fleet you can't see exactly
+    /// leave them out, so they'd give those ships away.
+    special: BTreeMap<u64, f64>,
 }
 
 impl Known {
@@ -142,9 +145,19 @@ impl Known {
         if v >= NEED_EXACT {
             (real, None)
         } else if v >= NEED_WORD {
-            (0.0, Some(word_for(real / self.our).0.to_string()))
+            let shown = self.shown(c, real);
+            (0.0, Some(word_for(shown / self.our).0.to_string()))
         } else {
             (0.0, Some("Unknown".into()))
+        }
+    }
+    /// A fleet as far as you know of it: without its special ships until you see it exactly.
+    fn shown(&self, c: u64, real: f64) -> f64 {
+        let exact = !self.ruled(c) || self.intel.get(&c).is_some_and(|v| *v >= NEED_EXACT);
+        if exact {
+            real
+        } else {
+            (real - self.special.get(&c).copied().unwrap_or(0.0)).max(0.0)
         }
     }
     /// A side's fleets together: exact when every member's is, else the word for their
@@ -156,7 +169,7 @@ impl Known {
         } else if words.iter().any(|w| w.as_deref() == Some("Unknown")) {
             Some("Unknown".into())
         } else {
-            let total: f64 = ids.iter().map(|&(_, p)| p).sum();
+            let total: f64 = ids.iter().map(|&(c, p)| self.shown(c, p)).sum();
             Some(word_for(total / self.our).0.to_string())
         }
     }
@@ -213,6 +226,7 @@ pub fn limit(r: &mut Report, others: Others) -> (Vec<String>, &'static str) {
             .collect(),
         met: cards(e).map(|c| (c.id, c.met)).collect(),
         real: cards(e).map(|c| (c.id, c.power.unwrap_or(0.0))).collect(),
+        special: cards(e).map(|c| (c.id, c.special_power)).collect(),
     };
     // (two countries can share a name, as marauder clans do: a name you know stays)
     let known_names: std::collections::BTreeSet<&str> = cards(e)
@@ -282,6 +296,9 @@ pub fn limit(r: &mut Report, others: Others) -> (Vec<String>, &'static str) {
         if w.is_some() {
             c.power = None;
             c.power_rank = None;
+            c.special_power = 0.0;
+            c.special_ships.clear();
+            c.arkship_power = 0.0;
             locked.push("exact fleet power");
         } else {
             c.power = Some(p);

@@ -143,10 +143,20 @@ pub fn detail(t: &TechTree, x: &TechNode) -> String {
                 .iter()
                 .filter_map(|k| t.category_speed.get(k))
                 .sum::<f64>();
+        let levels = x.level.unwrap_or(0) as f64 * x.cost_per_level.unwrap_or(0.0);
+        let yours = (c + levels) * (1.0 + t.cost_step * x.tier as f64) * m;
+        let mut why = vec!["tech cost setting", "empire size"];
+        if t.cost_step > 0.0 {
+            why.push("difficulty");
+        }
+        if levels > 0.0 {
+            why.push("levels researched");
+        }
         let _ = writeln!(
             o,
-            "  Cost for you: {} (tech cost setting and empire size); research speed {:+}%",
-            n((c * m).round()),
+            "  Cost for you: {} ({}); research speed {:+}%",
+            n(yours.round()),
+            listed(&why),
             (speed * 100.0).round()
         );
     }
@@ -586,4 +596,13 @@ fn next_tier(t: &TechTree, a: &crate::analysis::AreaSummary) -> Option<(i64, Str
         }
     }
     None
+}
+
+/// "a", "a and b", "a, b and c".
+fn listed(words: &[&str]) -> String {
+    match words {
+        [] => String::new(),
+        [one] => one.to_string(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    }
 }

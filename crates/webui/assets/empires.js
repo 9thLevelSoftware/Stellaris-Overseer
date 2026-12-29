@@ -196,6 +196,12 @@
     </section>`;
   }
 
+  // "3 Behemoths", or the ships by name when they have no word in common
+  function specials(c) {
+    const l = c.special_ships || [], n = l.reduce((t, h) => t + h.count, 0), last = l.length ? l[0].name.split(' ').pop() : 'ships';
+    return l.every(h => h.name.split(' ').pop() === last) ? `${n} ${last}${n === 1 ? '' : 's'}` : l.map(h => `${h.count} ${h.name}`).join(', ');
+  }
+
   // ------------------------------------------------------------------ dossier
   function header(c, you) {
     const intel = imode() === 'intel' && !c.you;
@@ -205,6 +211,11 @@
     if (c.federation && sees(c, 'fed')) chips.push(`<span class="echip"><b>${esc(up(c.federation.role))}</b>${esc(c.federation.name)}</span>`);
     if (c.overlord && sees(c, 'pacts')) chips.push(`<span class="echip" data-emp="${c.overlord.id}" role="button" tabindex="0"><b>SUBJECT OF</b>${esc(scrub(c.overlord.name))}</span>`);
     if (c.subjects.length && sees(c, 'pacts')) chips.push(`<span class="echip" title="${esc(c.subjects.map(s => s.name).join(', '))}"><b>OVERLORD OF</b>${c.subjects.length} empire${c.subjects.length > 1 ? 's' : ''}</span>`);
+    if (c.declared_crisis) chips.unshift('<span class="echip tie hot" title="The Galactic Community declared this empire the Crisis">Declared the Crisis</span>');
+    if (sees(c, 'power')) {
+      if (c.special_power > 0) chips.push(`<span class="echip" title="${esc(`${(c.special_ships || []).map(h => `${h.count} × ${h.name}`).join(', ')}. The game leaves these ships out of an empire's fleet power; they are counted here`)}"><b>COUNTS IN</b>${esc(specials(c))} · ${pw(c.special_power)}</span>`);
+      if (c.arkship_power > 0) chips.push(`<span class="echip" title="The game counts a nomad's arkships in its fleet power"><b>COUNTS IN</b>Arkships · ${pw(c.arkship_power)}</span>`);
+    }
     for (const t of c.ties) chips.push(`<span class="echip tie${/Rival/.test(t) ? ' hot' : ''}">${esc(t)}</span>`);
     const ratio = c.you || !sees(c, 'power') ? null : (c.power || 0) / Math.max(you.power || 0, 1e-9);
     const gov = [c.government && c.government.name, c.authority && c.authority.name].filter(Boolean).join(' · ');
@@ -336,7 +347,7 @@
         <div><div class="sub">STAY OUT<span class="r">${out.length}</span></div>${out.length ? out.map(j => joinerRow(j, rowsMax, 'out', e)).join('') : '<div class="empty">Nobody else is tied to them</div>'}</div>
         <div><div class="sub">WITH YOU<span class="r">${w.allies.length}</span></div>${w.allies.map(j => joinerRow(j, rowsMax, 'mine', e)).join('')}</div>
       </div>
-      <div class="wnote">Warships only, as the game counts fleet power. Their starbases and defence platforms add ${someBases ? 'at least ' : ''}<b>${pw(stations)}</b> on defence.</div>
+      <div class="wnote">Warships only, as the game counts fleet power${w.enemies.concat(w.allies).some(j => { const x = find(e, j.id); return x && sees(x, 'power') && x.special_power > 0; }) ? ', and special ships such as Behemoths, which it leaves out' : ''}. Their starbases and defence platforms add ${someBases ? 'at least ' : ''}<b>${pw(stations)}</b> on defence.</div>
     </section>`;
   }
 

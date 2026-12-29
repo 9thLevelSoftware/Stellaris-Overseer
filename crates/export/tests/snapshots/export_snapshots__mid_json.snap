@@ -1,5 +1,6 @@
 ---
 source: crates/export/tests/export_snapshots.rs
+assertion_line: 90
 expression: "serde_json::to_string_pretty(&v).unwrap()"
 ---
 {
@@ -1705,6 +1706,7 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
         "empires": [
           {
             "adjective": "Rukkari",
+            "arkship_power": 0.0,
             "at_war_with_you": false,
             "authority": {
               "key": "auth_hive_mind",
@@ -1724,6 +1726,7 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
             "colonies": 11,
             "communications": true,
             "controlled": 11,
+            "declared_crisis": false,
             "designs": [],
             "economy_power": 1954.84182,
             "empire_size": 342.0,
@@ -1774,6 +1777,8 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
             "pops": 19081.0,
             "power": 5671.01562,
             "power_rank": 17,
+            "special_power": 0.0,
+            "special_ships": [],
             "species": [
               {
                 "founder": true,
@@ -1886,6 +1891,7 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
           },
           {
             "adjective": "Human",
+            "arkship_power": 0.0,
             "at_war_with_you": false,
             "authority": {
               "key": "auth_democratic",
@@ -1905,6 +1911,7 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
             "colonies": 8,
             "communications": true,
             "controlled": 8,
+            "declared_crisis": false,
             "designs": [],
             "economy_power": 2226.05538,
             "empire_size": 326.0,
@@ -1956,6 +1963,8 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
             "pops": 23842.0,
             "power": 3660.10156,
             "power_rank": 21,
+            "special_power": 0.0,
+            "special_ships": [],
             "species": [
               {
                 "founder": true,
@@ -2170,6 +2179,7 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
           },
           {
             "adjective": "Mireesh",
+            "arkship_power": 0.0,
             "at_war_with_you": false,
             "authority": {
               "key": "auth_dictatorial",
@@ -2189,6 +2199,7 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
             "colonies": 5,
             "communications": true,
             "controlled": 5,
+            "declared_crisis": false,
             "designs": [],
             "economy_power": 1467.99215,
             "empire_size": 197.0,
@@ -2240,6 +2251,8 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
             "pops": 13308.0,
             "power": 3118.16406,
             "power_rank": 24,
+            "special_power": 0.0,
+            "special_ships": [],
             "species": [
               {
                 "founder": true,
@@ -2376,6 +2389,7 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
           },
           {
             "adjective": "Saiiban",
+            "arkship_power": 0.0,
             "at_war_with_you": false,
             "authority": {
               "key": "auth_hive_mind",
@@ -2395,6 +2409,7 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
             "colonies": 6,
             "communications": true,
             "controlled": 4,
+            "declared_crisis": false,
             "designs": [],
             "economy_power": 719.65722,
             "empire_size": 231.0,
@@ -2442,6 +2457,8 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
             "pops": 14063.0,
             "power": 3072.42187,
             "power_rank": 26,
+            "special_power": 0.0,
+            "special_ships": [],
             "species": [
               {
                 "founder": true,
@@ -2524,6 +2541,7 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
           },
           {
             "adjective": "Diri",
+            "arkship_power": 0.0,
             "at_war_with_you": false,
             "authority": {
               "key": "auth_democratic",
@@ -2543,6 +2561,7 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
             "colonies": 4,
             "communications": true,
             "controlled": 6,
+            "declared_crisis": false,
             "designs": [],
             "economy_power": 1598.77044,
             "empire_size": 197.0,
@@ -2589,6 +2608,8 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
             "pops": 16240.0,
             "power": 2414.54687,
             "power_rank": 30,
+            "special_power": 0.0,
+            "special_ships": [],
             "species": [
               {
                 "founder": true,
@@ -2711,6 +2732,7 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
           },
           {
             "adjective": "Xanid",
+            "arkship_power": 0.0,
             "at_war_with_you": false,
             "authority": {
               "key": "auth_dictatorial",
@@ -2730,6 +2752,7 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
             "colonies": 4,
             "communications": true,
             "controlled": 4,
+            "declared_crisis": false,
             "designs": [],
             "economy_power": 1809.93667,
             "empire_size": 186.0,
@@ -2774,6 +2797,8 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
             "pops": 13247.0,
             "power": 2346.78125,
             "power_rank": 33,
+            "special_power": 0.0,
+            "special_ships": [],
             "species": [
               {
                 "founder": true,
@@ -3002,6 +3027,7 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
           },
           {
             "adjective": "Vhelnid",
+            "arkship_power": 0.0,
             "at_war_with_you": false,
             "authority": {
               "key": "auth_democratic",
@@ -3021,6 +3047,7 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
             "colonies": 2,
             "communications": true,
             "controlled": 2,
+            "declared_crisis": false,
             "designs": [],
             "economy_power": 372.44589,
             "empire_size": 62.0,
@@ -3065,6 +3092,8 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
             "pops": 1777.0,
             "power": 727.73437,
             "power_rank": 39,
+            "special_power": 0.0,
+            "special_ships": [],
             "species": [
               {
                 "founder": true,
@@ -3215,6 +3244,7 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
         "empires": [
           {
             "adjective": "Sathweer",
+            "arkship_power": 0.0,
             "at_war_with_you": false,
             "authority": {
               "key": "auth_imperial",
@@ -3234,6 +3264,7 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
             "colonies": 7,
             "communications": true,
             "controlled": 7,
+            "declared_crisis": false,
             "designs": [],
             "economy_power": 17946.81323,
             "empire_size": 305.0,
@@ -3281,6 +3312,8 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
             "pops": 27000.0,
             "power": 327094.03906,
             "power_rank": 5,
+            "special_power": 0.0,
+            "special_ships": [],
             "species": [
               {
                 "founder": true,
@@ -3389,6 +3422,7 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
         "empires": [
           {
             "adjective": "Yapathi Braves",
+            "arkship_power": 0.0,
             "at_war_with_you": false,
             "authority": null,
             "civics": [],
@@ -3396,6 +3430,7 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
             "colonies": 0,
             "communications": true,
             "controlled": 0,
+            "declared_crisis": false,
             "designs": [],
             "economy_power": 1.0,
             "empire_size": 50.0,
@@ -3432,6 +3467,8 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
             "pops": null,
             "power": 13849.6875,
             "power_rank": 12,
+            "special_power": 0.0,
+            "special_ships": [],
             "species": [
               {
                 "founder": true,
@@ -3558,6 +3595,7 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
     ],
     "you": {
       "adjective": "Human",
+      "arkship_power": 0.0,
       "at_war_with_you": false,
       "authority": {
         "key": "auth_dictatorial",
@@ -3588,6 +3626,7 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
       "colonies": 6,
       "communications": true,
       "controlled": 6,
+      "declared_crisis": false,
       "designs": [],
       "economy_power": 1856.26141,
       "empire_size": 254.0,
@@ -3680,6 +3719,8 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
       "pops": 15761.0,
       "power": 7852.89843,
       "power_rank": 14,
+      "special_power": 0.0,
+      "special_ships": [],
       "species": [
         {
           "founder": true,
@@ -3848,6 +3889,7 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
     }
   },
   "fleets": {
+    "arkship_power": 0.0,
     "civilian": [
       {
         "admiral": "Jaroslav Dragomirov (lvl 3)",
@@ -7385,6 +7427,7 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
       "trade": 40.6
     },
     "modifiers": [],
+    "nomadic": false,
     "owned": [
       {
         "bodies": 19,
@@ -10814,8 +10857,11 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
     "category_speed": {},
     "cost_mult": 1.308,
     "cost_setting": 1.0,
+    "cost_step": 0.0,
+    "difficulty": "Captain",
     "empire_size": 254.0,
     "found": true,
+    "nomadic": false,
     "repeatable_levels": [],
     "researched_count": 83,
     "speed_sources": [

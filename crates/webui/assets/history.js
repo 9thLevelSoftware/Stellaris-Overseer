@@ -423,7 +423,8 @@
     const s = inside('systems'), p = inside('pops');
     if (s.length < 2) return '';
     const [u, v] = [s[0].v, s[s.length - 1].v], pops = p.length ? p[p.length - 1] : null;
-    const line = v > u ? `It grew from ${many(u, 'system')} to ${num(v)}` : v < u ? `It shrank from ${many(u, 'system')} to ${num(v)}` : `Its borders held at ${many(v, 'system')}`;
+    // nomads own no systems
+    const line = !u && !v ? 'It held no space of its own' : v > u ? `It grew from ${many(u, 'system')} to ${num(v)}` : v < u ? `It shrank from ${many(u, 'system')} to ${num(v)}` : `Its borders held at ${many(v, 'system')}`;
     return `${line}${pops ? `, with ${f(pops.v)} pops by ${Math.floor(pops.y)}` : ''}.`;
   }
 

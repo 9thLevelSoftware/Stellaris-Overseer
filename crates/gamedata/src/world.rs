@@ -39,6 +39,10 @@ pub struct WorldDefs {
     /// in its system (`collected_system_resources`): resource → what it takes.
     #[serde(default)]
     pub station_collects: BTreeMap<String, BTreeMap<String, Cond>>,
+    /// `common/ship_sizes/starbase_waystation_<level>`: how much more or less a waystation of
+    /// that level collects (`starbase_collected_system_resources_mult`).
+    #[serde(default)]
+    pub waystation_mult: BTreeMap<u32, f64>,
     /// `*_limit_add` modifiers of civics and origins (megastructure caps).
     #[serde(default)]
     pub civic_limits: BTreeMap<String, Vec<(String, f64)>>,
@@ -430,6 +434,22 @@ impl WorldDefs {
                         w.market_value.insert(key.to_string(), p / a);
                     }
                 }
+            }
+        }
+        for (_, doc) in load_dir(&common.join("ship_sizes"), warnings) {
+            let local = vars.with_local(&doc);
+            for (key, b) in definitions(&doc) {
+                let Some(level) = key
+                    .strip_prefix("starbase_waystation_")
+                    .and_then(|l| l.parse::<u32>().ok())
+                else {
+                    continue;
+                };
+                let mult = (b.block("modifier"))
+                    .and_then(|m| m.get("starbase_collected_system_resources_mult"))
+                    .and_then(|n| n.as_str())
+                    .and_then(|x| local.number(x));
+                w.waystation_mult.insert(level, mult.unwrap_or(0.0));
             }
         }
         for (_, doc) in load_dir(&common.join("starbase_modules"), warnings) {

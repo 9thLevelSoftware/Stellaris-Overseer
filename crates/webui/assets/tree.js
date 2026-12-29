@@ -300,7 +300,7 @@
     const rn = A.researchNet(S.st, t.area), area = TT.AREA_NAME[t.area] || t.area;
     const c = TT.costFor(t), done = t.state === 'researched';
     const months = done ? null : TT.monthsFor(t, rn);
-    const per = t.cost_per_level ? Math.round(t.cost_per_level * (D.cost_mult || 1)) : null;
+    const per = t.cost_per_level ? Math.round(t.cost_per_level * TT.tierMult(t) * (D.cost_mult || 1)) : null;
     const blocked = (D.danger_rules || []).find(r => r.active && r.modifier === 'dangerous_tech_draw_chance_mult' && r.value <= -1);
     const odds = t.is_dangerous && blocked ? `Not offered: your empire has ${esc(blocked.name)}`
       : t.is_rare ? '<b class="rar">◊</b> Rare: comes up less often than other techs'

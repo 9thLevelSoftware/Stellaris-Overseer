@@ -148,7 +148,7 @@ fn stage_table(o: &mut String, rows: &[StageRow], built: Option<usize>, res: &Re
     }
 }
 
-fn site_line(s: &MegaSite) -> String {
+fn site_line(s: &MegaSite, nomad: bool) -> String {
     let mut t = match &s.body {
         Some(b) => format!("{b} in {}", s.system),
         None => s.system.clone(),
@@ -157,13 +157,19 @@ fn site_line(s: &MegaSite) -> String {
         t.push_str(&format!(" (held by {ow})"));
     }
     if let (Some(b), Some(st)) = (s.bodies, s.stations) {
-        t.push_str(&format!(", {b} bodies, {st} mined"));
+        t.push_str(&format!(
+            ", {b} bodies, {st} {}",
+            if nomad { "collected" } else { "mined" }
+        ));
     }
     if let Some(v) = s.full_value {
         t.push_str(&format!(
-            ": worth {} a month when finished, pays back in {}",
+            ": worth {} a month when finished, {}",
             num(v),
-            months(s.payback_months)
+            match s.payback_months {
+                Some(m) => format!("pays back in {}", months(Some(m))),
+                None => "never pays back".to_string(),
+            }
         ));
     }
     t
@@ -253,7 +259,18 @@ pub(crate) fn megastructures(
                 cell(x.system.as_deref().unwrap_or("-")),
                 x.stage,
                 x.stages,
-                res.list(&makes, "nothing"),
+                match (makes.is_empty(), x.stored.is_empty()) {
+                    (_, true) => res.list(&makes, "nothing"),
+                    (true, false) => format!(
+                        "about {} into your waystation",
+                        res.list(&x.stored, "nothing")
+                    ),
+                    (false, false) => format!(
+                        "{}, and about {} into your waystation",
+                        res.list(&makes, "nothing"),
+                        res.list(&x.stored, "nothing")
+                    ),
+                },
                 res.list(&x.upkeep, "none"),
                 value,
                 cell(&x.value.verdict)
@@ -452,7 +469,12 @@ pub(crate) fn megastructures(
                             if z.total == 0 {
                                 continue;
                             }
-                            let best: Vec<String> = z.sites.iter().take(3).map(site_line).collect();
+                            let best: Vec<String> = z
+                                .sites
+                                .iter()
+                                .take(3)
+                                .map(|s| site_line(s, m.nomadic))
+                                .collect();
                             let _ = writeln!(
                                 o,
                                 "  - Best in {label} ({} places): {}",
@@ -783,6 +805,9 @@ fn relation(c: &EmpireCard) -> String {
     if let Some(f) = &c.federation {
         r.push(format!("{} of {}", f.role, f.name));
     }
+    if c.declared_crisis {
+        r.push("DECLARED THE CRISIS".into());
+    }
     if c.at_war_with_you {
         r.push("AT WAR WITH YOU".into());
     }
@@ -824,6 +849,9 @@ pub(crate) fn empires(o: &mut String, e: &EmpiresSection, cfg: &ExportConfig) {
         }
     );
     let _ = writeln!(o, "- Fleet power counts warships only, as the game does; starbases and defence platforms are not in it.");
+    for note in crate::empires::power_notes(e) {
+        let _ = writeln!(o, "- {note}");
+    }
     if e.groups.is_empty() && e.limited {
         let _ = writeln!(o, "- Other empires are left out of this brief.");
     }

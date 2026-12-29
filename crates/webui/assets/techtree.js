@@ -147,15 +147,21 @@
 
   // The save records points put in, not the real cost after modifiers: never show a percentage.
   const fmt = v => v == null ? '–' : Math.round(v).toLocaleString('en-US');
-  // What a tech costs this empire: base cost × the save's tech cost factor
-  // (galaxy tech cost setting and empire size, as the game's tooltip shows).
-  const costFor = t => t == null || t.cost == null ? null : Math.round(t.cost * (D.cost_mult || 1));
+  // What a tech costs this empire: base cost and a repeatable tech's extra per level already
+  // researched, × what the difficulty adds by tier, × the save's tech cost factor (galaxy tech
+  // cost setting and empire size, as the game's tooltip shows).
+  const tierMult = t => 1 + (D.cost_step || 0) * (t.tier || 0);
+  const levelCost = t => (t.cost_per_level || 0) * (t.level || 0);
+  const costFor = t => t == null || t.cost == null ? null : Math.round((t.cost + levelCost(t)) * tierMult(t) * (D.cost_mult || 1));
   const costWhy = t => {
     if (!D.cost_mult || t.cost == null) return 'Base cost from the game files';
     const pct = Math.round((D.cost_mult / (D.cost_setting || 1) - 1) * 100);
     const sw = speedWhy(t);
-    return `Base ${fmt(t.cost)}` + (D.cost_setting && D.cost_setting !== 1 ? ` × ${D.cost_setting} galaxy tech cost` : '') +
-      (D.empire_size != null ? ` · empire size ${fmt(Math.round(D.empire_size))}: +${pct}%` : '') + (sw ? `\n${sw}` : '');
+    const lv = levelCost(t), tm = tierMult(t);
+    return `Base ${fmt(t.cost)}` + (lv ? ` + ${fmt(lv)} for ${t.level === 1 ? 'the level' : `the ${t.level} levels`} you have` : '') + (D.cost_setting && D.cost_setting !== 1 ? ` × ${D.cost_setting} galaxy tech cost` : '') +
+      (D.empire_size != null ? ` · empire size ${fmt(Math.round(D.empire_size))}: +${pct}%` : '') +
+      (tm > 1 ? ` · ${D.difficulty || 'Difficulty'}: +${Math.round((tm - 1) * 100)}% at tier ${t.tier}` : '') + (sw ? `\n${sw}` : '') +
+      (D.nomadic ? '\nResearch your ships pick up at waystations comes on top, so it can go faster' : '');
   };
   // "15 months" under two years, then years and months ("3 years 10 months"), never decimal years
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -198,6 +204,6 @@
   window.TT = {
     data: D, techs: T, byKey, areas, AREA_NAME, STATES, RANK, order, WEIGHT_NOTE,
     stateOf: k => (byKey.get(k) || {}).state,
-    layout, elbow, ancestors, extraPrereqs, nextTier, progressText, costFor, costWhy, monthsFor, speedFor, speedWhy, timeText, timeShort, yearsMonths, durWords, search, load
+    layout, elbow, ancestors, extraPrereqs, nextTier, progressText, costFor, costWhy, tierMult, monthsFor, speedFor, speedWhy, timeText, timeShort, yearsMonths, durWords, search, load
   };
 })();

@@ -78,10 +78,19 @@ pub struct NavalCapacity {
 }
 
 pub fn naval_capacity(snap: &Snapshot, game: &GameData) -> NavalCapacity {
-    let ctx = Ctx::new(snap, game);
+    let em = mods::empire_modifiers(snap, game);
+    let mut ctx = Ctx::new(snap, game);
+    let from = |kind: &str, key: &str| -> f64 {
+        (em.sources.iter().filter(|s| s.kind == kind))
+            .flat_map(|s| s.fields.iter().map(move |(k, v)| (k, v * s.times)))
+            .filter(|(k, _)| *k == key)
+            .map(|(_, v)| v)
+            .sum()
+    };
+    ctx.per_soldier = from("tenet", "job_soldier_naval_cap_add");
+    ctx.per_researcher = from("crisis", "job_researcher_naval_cap_add");
     let facts = mods::empire_facts(snap);
     let ev = Evaluator::new(&game.triggers, &facts, None);
-    let em = mods::empire_modifiers(snap, game);
     let def = |k: &str, d: f64| game.world.defines.get(k).copied().unwrap_or(d);
 
     let mut rows: BTreeMap<(String, String), NavalSource> = BTreeMap::new();
@@ -427,6 +436,10 @@ struct Ctx<'a> {
     councilor_traits: Vec<&'a str>,
     /// The federation it is in.
     federation: Option<&'a stellaris_save::extract::empires::FederationRecord>,
+    /// What ideology tenets add to `job_soldier_naval_cap_add`, and menace perks to
+    /// `job_researcher_naval_cap_add`: nothing else but a governor's trait does.
+    per_soldier: f64,
+    per_researcher: f64,
 }
 
 impl<'a> Ctx<'a> {
@@ -449,6 +462,8 @@ impl<'a> Ctx<'a> {
         Ctx {
             snap,
             game,
+            per_soldier: 0.0,
+            per_researcher: 0.0,
             leader_traits: snap
                 .leaders
                 .values()
@@ -513,8 +528,10 @@ impl<'a> Ctx<'a> {
     /// The size a `mult = value:...` gives, for the values the game files
     /// define simply enough to work out; None for the rest.
     fn script_value(&self, raw: &str) -> Option<f64> {
-        if raw == "colony.modifier:job_soldier_naval_cap_add" && self.snap.ideologies == 0 {
-            return Some(0.0);
+        // job_soldier_naval_cap_add on a planet comes only from ideology tenets
+        // (common/ideologies/tenets)
+        if raw == "colony.modifier:job_soldier_naval_cap_add" {
+            return Some(self.per_soldier);
         }
         // job_researcher_naval_cap_add on a planet comes from a governor with
         // the Academia Recruiter trait and from a crisis path's menace perk
@@ -522,9 +539,9 @@ impl<'a> Ctx<'a> {
             && !self
                 .leader_traits
                 .contains(&"leader_trait_academia_recruiter")
-            && !self.crisis_path()
+            && (!self.crisis_path() || !self.snap.crisis_levels.is_empty())
         {
-            return Some(0.0);
+            return Some(self.per_researcher);
         }
         let v = raw.strip_prefix("value:")?;
         // scripted_ethics_weight_mult|ETHIC|militarist|: 1, 2 or 3 for the
@@ -542,8 +559,6 @@ impl<'a> Ctx<'a> {
                 0.0
             });
         }
-        // job_soldier_naval_cap_add on a planet comes only from ideology
-        // tenets (common/ideologies/tenets): none without ideologies
         if v.is_empty() {
             return None;
         }
@@ -616,11 +631,7 @@ fn yes() -> Cond {
 }
 
 fn no() -> Cond {
-    Cond::Leaf {
-        key: "always".into(),
-        op: "=".into(),
-        value: "no".into(),
-    }
+    mods::never()
 }
 
 fn tri(t: bool) -> Cond {
@@ -725,7 +736,9 @@ fn localise(c: &Cond, place: &Place, ctx: &Ctx, local: bool, depth: u8) -> Cond 
                     _ => open(c),
                 }
             }
-            "ideology" | "ideology?" if ctx.snap.ideologies == 0 => no(),
+            "ideology" | "ideology?" => {
+                mods::ideology_scope(c, ctx.snap.ideology.as_ref().map(|i| i.kind.as_str()))
+            }
             "owner.federation" | "federation" => match ctx.federation {
                 None => no(),
                 Some(f) => {
@@ -788,6 +801,9 @@ fn localise(c: &Cond, place: &Place, ctx: &Ctx, local: bool, depth: u8) -> Cond 
                 "always" => c.clone(),
                 "is_nomadic" => tri(ctx.nomadic() == (value == "yes")),
                 "has_crisis_level" if !ctx.crisis_path() => no(),
+                "has_crisis_level" if !ctx.snap.crisis_levels.is_empty() => {
+                    tri(ctx.snap.crisis_levels.iter().any(|l| l == value))
+                }
                 "has_starbase_building" | "has_building" | "has_active_building" => match place {
                     Place::Starbase(b) if key == "has_starbase_building" => {
                         tri(b.iter().any(|x| x == value))

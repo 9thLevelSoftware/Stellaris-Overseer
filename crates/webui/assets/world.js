@@ -220,8 +220,8 @@
       <div class="mgd">
         ${ladderTable(st, o.ladder, o.family_name, o.stage, chips)}
         <div class="mfx">
-          ${o.bodies != null ? `<span class="fx" title="Bodies in its system with a furnace deposit, and how many ${nomad ? 'your waystation or the furnace itself collects from' : 'have a mining station'}"><b>${o.stations}/${o.bodies}</b><small>bodies ${nomad ? 'collected' : 'mined'}</small></span>` : ''}
-          ${Object.keys(o.stored || {}).length ? `<span class="fx" title="By the game's rules, before the 25% a waystation loses in another empire's system without a Wayline Pact. It counts once a ship collects it.">${chips(o.stored, '+')}<small>into your waystation, est.</small></span>` : ''}
+          ${o.bodies != null ? `<span class="fx" title="Bodies in its system with a furnace deposit, and how many ${nomad ? 'your waystation collects from' : 'have a mining station'}"><b>${o.stations}/${o.bodies}</b><small>bodies ${nomad ? 'collected' : 'mined'}</small></span>` : ''}
+          ${Object.keys(o.stored || {}).length ? `<span class="fx" title="By the game's rules, with your collection bonuses. It counts once a ship collects it.">${chips(o.stored, '+')}<small>into your waystation, est.</small></span>` : ''}
           ${Object.keys(o.idle_gain || {}).length ? `<span class="fx hot" title="${nomad ? 'What a waystation there would collect a month with the right module' : 'Mining stations on the bodies without one would add this a month'}">${chips(o.idle_gain, '+')}<small>${nomad ? 'with the right module there, est.' : 'with stations on the rest'}</small></span>` : ''}
           ${(o.shares || []).map(([k, p]) => `<span class="fx">${resIcon(k, 'ico s')}<b>${A.num(p, p < 10 ? 1 : 0)}%</b><small>of your ${esc((names[k] || readable(k)).toLowerCase())} income</small></span>`).join('')}
           ${o.effects.map(e => `<span class="fx"><b>${effVal(e)}</b><small>${esc(e.name)}</small></span>`).join('')}

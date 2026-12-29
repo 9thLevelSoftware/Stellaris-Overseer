@@ -11,7 +11,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
-use stellaris_gamedata::tech::TechDb;
+use stellaris_gamedata::tech::{Tech, TechDb};
 use stellaris_gamedata::GameData;
 use stellaris_save::model::ResearchedTech;
 use stellaris_save::Snapshot;
@@ -64,6 +64,69 @@ fn cost_mult_by(defines: &BTreeMap<String, f64>, galaxy: &[(String, String)], si
         .and_then(|(_, v)| v.parse::<f64>().ok())
         .unwrap_or(1.0);
     setting * (1.0 + pen * (size - base).max(0.0))
+}
+
+/// The game's difficulty levels, easiest first: the setup setting `difficulty`.
+const DIFFICULTIES: [&str; 7] = [
+    "civilian",
+    "cadet",
+    "ensign",
+    "captain",
+    "commodore",
+    "admiral",
+    "grand_admiral",
+];
+
+/// "Difficulty Adjusted Technology Costs" (`technology_difficulty_scale`), lowest first.
+const TECH_SCALES: [&str; 5] = [
+    "scaling_off",
+    "scaling_low",
+    "scaling_normal",
+    "scaling_high",
+    "scaling_extreme",
+];
+
+fn setting<'a>(galaxy: &'a [(String, String)], key: &str) -> Option<&'a str> {
+    galaxy
+        .iter()
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v.as_str())
+}
+
+/// How much more a tech costs per tier, from the difficulty and the setup setting for it: a
+/// tech costs × (1 + this × its tier). By the developers' own formula (dev diary 328) it is
+/// `TECH_COST_DIFFICULTY_SCALE_MULT` × the setting (off 0 ... extreme 4) × the difficulty
+/// (civilian 0 ... grand admiral 6): 0.3 on grand admiral with the normal setting, so tier 5
+/// techs cost 2.5 times as much. 0 when the save doesn't say.
+pub fn difficulty_step(game: &GameData, galaxy: &[(String, String)]) -> f64 {
+    step_by(&game.world.defines, galaxy)
+}
+
+fn step_by(defines: &BTreeMap<String, f64>, galaxy: &[(String, String)]) -> f64 {
+    let place = |list: &[&str], key: &str| {
+        setting(galaxy, key)
+            .and_then(|v| list.iter().position(|x| *x == v))
+            .unwrap_or(0) as f64
+    };
+    let each = defines
+        .get("TECH_COST_DIFFICULTY_SCALE_MULT")
+        .copied()
+        .unwrap_or(0.0);
+    each * place(&TECH_SCALES, "technology_difficulty_scale") * place(&DIFFICULTIES, "difficulty")
+}
+
+/// The difficulty as the game names it: "Grand Admiral".
+pub fn difficulty_name(galaxy: &[(String, String)]) -> Option<String> {
+    let d = setting(galaxy, "difficulty").filter(|d| DIFFICULTIES.contains(d))?;
+    let words = d.split('_').map(|w| w[..1].to_uppercase() + &w[1..]);
+    Some(words.collect::<Vec<_>>().join(" "))
+}
+
+/// What researching `t` costs: its base cost, a repeatable tech's extra per level already
+/// researched, the difficulty's share by tier and the size factor.
+pub fn price(t: &Tech, level: i64, size_mult: f64, step: f64) -> Option<f64> {
+    let levels = t.cost_per_level.unwrap_or(0.0) * level.max(0) as f64;
+    Some((t.cost? + levels) * (1.0 + step * t.tier.unwrap_or(0) as f64) * size_mult)
 }
 
 fn size_rule(d: &BTreeMap<String, f64>) -> (f64, f64) {
@@ -170,7 +233,6 @@ pub fn pace(snap: &Snapshot, game: &GameData) -> Pace {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use stellaris_gamedata::tech::Tech;
 
     fn tech(key: &str, area: &str, cost: f64, repeatable: bool) -> Tech {
         Tech {
@@ -204,6 +266,37 @@ mod tests {
         assert_eq!(v["society"], 250.0);
         assert_eq!(v["engineering"], 200.0);
         assert_eq!((n["physics"], n["society"], n["engineering"]), (1, 1, 1));
+    }
+
+    #[test]
+    fn price_counts_levels_and_the_difficulty() {
+        let set = |d: &str, s: &str| {
+            vec![
+                ("difficulty".to_string(), d.to_string()),
+                ("technology_difficulty_scale".to_string(), s.to_string()),
+            ]
+        };
+        let d = BTreeMap::from([("TECH_COST_DIFFICULTY_SCALE_MULT".to_string(), 0.025)]);
+        let step = |a: &str, b: &str| step_by(&d, &set(a, b));
+        assert!((step("grand_admiral", "scaling_normal") - 0.3).abs() < 1e-9);
+        assert!((step("grand_admiral", "scaling_extreme") - 0.6).abs() < 1e-9);
+        assert_eq!(step("civilian", "scaling_extreme"), 0.0);
+        assert_eq!(step("captain", "scaling_off"), 0.0);
+        assert_eq!(step_by(&d, &[]), 0.0);
+        assert_eq!(
+            difficulty_name(&set("grand_admiral", "")).as_deref(),
+            Some("Grand Admiral")
+        );
+        let mut t = tech("rep", "physics", 50000.0, true);
+        t.tier = Some(5);
+        t.cost_per_level = Some(5000.0);
+        // the fourth level of a repeatable tech on grand admiral, at empire size 153: the save
+        // this comes from had 63,055 points in it and it wasn't done
+        let p = price(&t, 4, 1.106, 0.3).unwrap();
+        assert!((p - 70000.0 * 2.5 * 1.106).abs() < 1e-6);
+        // nothing changes for a normal tech with the setting off
+        let n = tech("a", "physics", 1000.0, false);
+        assert_eq!(price(&n, 0, 1.1, 0.0), Some(1100.0));
     }
 
     #[test]

@@ -54,7 +54,7 @@ The **war chest** at the top of the side column says whether you can afford a wa
 
 ![War check](screenshots/war-check.png)
 
-Every empire grouped as normal, fallen or marauder, with fleet power, hulls, ship designs and their loadouts, species and habitability, planets and resources.
+Every empire grouped as normal, fallen or marauder, with fleet power, hulls, ship designs and their loadouts, species and habitability, planets and resources. An empire's fleet power includes special ships such as Behemoths, which the game leaves out of its own total, and the page says how much of it they are.
 
 **War check** shows who would fight on each side if you declared war on one of them, following the game's own rules for federations, defensive pacts, guarantees, overlords and subjects.
 
@@ -163,7 +163,7 @@ With **Your intel only**, an empire's figures appear only for the dates when you
 |---|---|
 | ![Research](screenshots/research.png) **Research**: real cost and time left, per area. | ![Tech tree](screenshots/tech-tree.png) **Tech tree**: a tech's cost, effects and dangers. |
 
-**Research** shows what each tech costs *your* empire and how long it will take at your research income and speed bonuses.
+**Research** shows what each tech costs *your* empire and how long it will take at your research income and speed bonuses. The price counts your empire size, the difficulty (most games are set so that harder ones make techs cost more, advanced techs most of all) and the levels you already have of a repeatable tech. Hover the price to see how it adds up.
 
 Each area's head ranks what your techs are worth against every other empire's. A tech counts at its research cost, so a few rare techs can outweigh many cheap ones. The stamp says whether you are **ahead**, **on pace** or **behind** empires your size, and the lines under it say by about how many techs, and where you'd rank on speed once your size penalty is counted. **Progress** shows how big empires pay more for every tech, what you'd need to research to be the fastest or to make up for your size, and what's **holding research back**: empty research jobs, a consumer goods shortage, a tech that will take years, or anything that slows research, like a leader's trait. Hover any of these for the details. With **Your intel only**, research is compared only with empires your intel shows well enough, and techs aren't compared.
 
@@ -229,7 +229,7 @@ Nomads own no systems, so the dashboard follows your arkships and waystations in
 - **Planets** shows your arkships as the colonies they are: where each one is, its decks, jobs and build queue.
 - **Economy** lists what waits at your waystations. The game's monthly figures leave it out until a ship collects it, so a shortage alert tells you when there is some to collect.
 - **Military** lists your arkships and waystations, what each one holds and which are full.
-- **Megastructures** shows only what nomads can build, and what a furnace pays into your waystation.
+- **Megastructures** shows only what nomads can build, and about what a furnace pays into your waystation, with your collection bonuses.
 - **Map** marks your arkships and waystations, and leaves out forts, claims and closed borders, which don't apply to you. The Science layer says where a research agreement lets you dig.
 
 ## Your empire, your colours

@@ -250,6 +250,20 @@ fn color_of(b: &Block) -> Option<[u8; 3]> {
 
 // ---------------------------------------------------------------- where art lives
 
+/// The `icon` a civic or origin names in its own definition: Subaquatic Machines has the
+/// picture of Ocean Paradise.
+fn defined_icon(game: &Path, key: &str) -> Option<String> {
+    let mut warnings = Vec::new();
+    let dir = game.join("common").join("governments").join("civics");
+    crate::script::load_dir(&dir, &mut warnings)
+        .iter()
+        .rev()
+        .find_map(|(_, doc)| {
+            let (_, b) = crate::script::definitions(doc).find(|(k, _)| *k == key)?;
+            b.string("icon")
+        })
+}
+
 /// The DDS file the game uses for this kind of art and key, if any.
 pub fn resolve(
     game: &Path,
@@ -283,13 +297,15 @@ pub fn resolve(
         // named after the file the action's picture is in
         "astral_actions" => i(format!("astral_actions/{key}.dds")),
         "ethics" => i(format!("ethics/{key}.dds")).or_else(|| sprite(format!("GFX_{key}"))),
-        "civics" => {
-            i(format!("governments/civics/{key}.dds")).or_else(|| sprite(format!("GFX_{key}")))
-        }
+        "civics" => i(format!("governments/civics/{key}.dds"))
+            .or_else(|| sprite(format!("GFX_{key}")))
+            .or_else(|| defined_icon(game, key).and_then(file)),
         "authority" => {
             i(format!("governments/authorities/{key}.dds")).or_else(|| sprite(format!("GFX_{key}")))
         }
-        "origin" => i(format!("origins/{key}.dds")).or_else(|| sprite(format!("GFX_{key}"))),
+        "origin" => i(format!("origins/{key}.dds"))
+            .or_else(|| sprite(format!("GFX_{key}")))
+            .or_else(|| defined_icon(game, key).and_then(file)),
         "traditions" => {
             // a tree is named by its category (`tradition_discovery`), a pick by
             // its own key (`tr_discovery_adopt`)

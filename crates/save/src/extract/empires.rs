@@ -69,15 +69,25 @@ pub struct EmpireRecord {
     pub header: EmpireHeader,
     /// `country.type`
     pub country_type: String,
-    /// `country.military_power`: warships only, as the game shows it.
+    /// `country.military_power`: warships only, as the game shows it. A nomad's arkships
+    /// count, special ships (see `special_power`) don't.
     pub military_power: Option<f64>,
+    /// Σ `fleet.military_power` of the special ships (`shipclass_military_special`: Behemoths,
+    /// Colossi, Star-Eaters...), which the game leaves out of `military_power`.
+    pub special_power: f64,
+    /// Those ships by `ship_size` (they are in `hulls` too).
+    pub special_hulls: BTreeMap<String, usize>,
+    /// What a nomad's arkships add to `military_power`.
+    pub arkship_power: f64,
+    /// `flags.declared_crisis`: the Galactic Community declared it the Crisis.
+    pub declared_crisis: bool,
     pub economy_power: Option<f64>,
     pub tech_power: Option<f64>,
     pub victory_rank: Option<i64>,
     pub empire_size: Option<f64>,
     pub num_pops: Option<f64>,
     pub naval_used: Option<f64>,
-    /// Σ `fleet.military_power` of station fleets (starbases, platforms).
+    /// Σ `fleet.military_power` of station fleets (starbases, platforms), without arkships.
     pub station_power: f64,
     /// Warship fleets (`ship_class` military or military_special).
     pub warfleets: usize,
@@ -534,6 +544,8 @@ fn empire(
     let mut hulls: BTreeMap<String, usize> = BTreeMap::new();
     let mut designs: BTreeMap<(String, String), DesignTally> = BTreeMap::new();
     let mut station_power = 0.0;
+    let (mut special_power, mut arkship_power) = (0.0, 0.0);
+    let mut special_hulls: BTreeMap<String, usize> = BTreeMap::new();
     let mut warfleets = 0;
     for fid in super::fleets::owned_fleet_ids(c) {
         let Some(f) = block_of(ctx.fleets.get(fid)?) else {
@@ -543,13 +555,26 @@ fn empire(
             .path(&["properties", "station"])
             .and_then(Node::as_bool)
             .unwrap_or(false);
+        let power = f.f64("military_power").unwrap_or(0.0);
         if station {
-            station_power += f.f64("military_power").unwrap_or(0.0);
+            // an arkship is a station that moves
+            let moves = f
+                .path(&["properties", "mobile"])
+                .and_then(Node::as_bool)
+                .unwrap_or(false);
+            if moves {
+                arkship_power += power;
+            } else {
+                station_power += power;
+            }
             continue;
         }
         let class = f.string("ship_class").unwrap_or_default();
         if class != "shipclass_military" && class != "shipclass_military_special" {
             continue;
+        }
+        if class == "shipclass_military_special" {
+            special_power += power;
         }
         warfleets += 1;
         for sid in f.block("ships").map(|b| b.items_u64()).unwrap_or_default() {
@@ -587,6 +612,9 @@ fn empire(
                 .cloned()
                 .unwrap_or_else(|| "unknown".into());
             *hulls.entry(size.clone()).or_insert(0) += 1;
+            if class == "shipclass_military_special" {
+                *special_hulls.entry(size.clone()).or_insert(0) += 1;
+            }
             let label = name.as_ref().map(|n| format!("{n:?}")).unwrap_or_default();
             let fitted = comps
                 .get(stage)
@@ -681,6 +709,10 @@ fn empire(
         header: empire_header(id, c),
         country_type,
         military_power: c.f64("military_power"),
+        special_power,
+        special_hulls,
+        arkship_power,
+        declared_crisis: c.block("flags").is_some_and(|f| f.has("declared_crisis")),
         economy_power: c.f64("economy_power"),
         tech_power: c.f64("tech_power"),
         victory_rank: c.i64("victory_rank"),
@@ -728,4 +760,53 @@ fn empire(
         their_view: if is_player { None } else { their_view },
         intel: intel.get(&id.0).copied(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::version::GameVersion;
+
+    /// Country 0 has a Behemoth beside its warships, and was declared the Crisis; country 3 is
+    /// a nomad with an arkship. The game's own total leaves the Behemoth out and has the arkship.
+    const SAVE: &str = r#"
+        colony={ } planets={ planet={ } } pop_groups={ } pop_jobs={ } districts={ } zone_slots={ }
+        zones={ } buildings={ } construction={ queue_mgr={ queues={ } } item_mgr={ items={ } } }
+        galactic_object={ } ships={ 1={ ship_design_implementation={ design=9 } }
+            2={ ship_design_implementation={ design=8 } } 3={ } 4={ } }
+        ship_design={ 9={ growth_stages={ { ship_size="cruiser" } } }
+            8={ growth_stages={ { ship_size="behemoth_03" } } } }
+        starbase_mgr={ starbases={ } } species_db={ } leaders={ }
+        fleet={
+            1={ ships={ 1 } ship_class="shipclass_military" military_power=300 }
+            2={ ships={ 2 } ship_class="shipclass_military_special" military_power=16000 }
+            3={ ships={ 3 } ship_class="shipclass_starbase" military_power=50 properties={ station=yes } }
+            4={ ships={ 4 } ship_class="shipclass_starbase" military_power=70 properties={ station=yes mobile=yes } }
+        }
+        country={
+            0={ type="default" military_power=300 flags={ declared_crisis=63000000 }
+                fleets_manager={ owned_fleets={ { fleet=1 } { fleet=2 } { fleet=3 } } } }
+            3={ type="default" is_nomadic=yes military_power=70
+                fleets_manager={ owned_fleets={ { fleet=4 } } } }
+        }"#;
+
+    #[test]
+    fn special_ships_and_arkships_are_told_apart() {
+        let gs = Gamestate::new(SAVE.as_bytes().to_vec()).unwrap();
+        let ctx = Ctx::new(&gs, GameVersion::parse("Corona Borealis v4.6.2")).unwrap();
+        let d = diplomacy(&gs, &ctx, CountryId(3)).unwrap();
+        let of = |id| d.empires.iter().find(|e| e.header.country.0 == id).unwrap();
+        let crisis = of(0);
+        assert_eq!(crisis.military_power, Some(300.0));
+        assert_eq!(
+            (crisis.special_power, crisis.station_power),
+            (16000.0, 50.0)
+        );
+        assert_eq!(crisis.special_hulls.get("behemoth_03"), Some(&1));
+        assert_eq!(crisis.hulls.len(), 2);
+        assert!(crisis.declared_crisis);
+        let nomad = of(3);
+        assert_eq!((nomad.arkship_power, nomad.station_power), (70.0, 0.0));
+        assert!(!nomad.declared_crisis && nomad.special_power == 0.0);
+    }
 }

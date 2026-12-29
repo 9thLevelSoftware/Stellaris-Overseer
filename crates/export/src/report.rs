@@ -252,7 +252,7 @@ pub struct TechRef {
     pub name: String,
     /// Base cost from game files (before any modifiers).
     pub base_cost: Option<f64>,
-    /// What it costs this empire: base cost × [`ResearchSection::cost_mult`].
+    /// What it costs this empire: [`stellaris_techtree::pace::price`].
     pub cost: Option<f64>,
     /// Repeatables: what each further level adds to the cost (for this empire).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -298,6 +298,12 @@ pub struct ResearchSection {
     /// Tech cost for this empire over base cost: the galaxy's tech cost setting ×
     /// (1 + EMPIRE_SIZE_TECH_COST_PENALTY × (empire size − EMPIRE_SIZE_BASE)).
     pub cost_mult: Option<f64>,
+    /// How much more a tech costs per tier by the difficulty (0 when the galaxy has that off),
+    /// and the difficulty.
+    pub cost_step: f64,
+    pub difficulty: Option<String>,
+    /// A nomad: what its ships pick up at waystations comes on top of the monthly research.
+    pub nomadic: bool,
     pub empire_size: Option<f64>,
     /// The galaxy setting `technology` (tech cost slider).
     pub cost_setting: Option<f64>,
@@ -448,6 +454,8 @@ pub struct FleetsSection {
     pub military: Vec<FleetRow>,
     pub civilian: Vec<FleetRow>,
     pub total_military_power: f64,
+    /// The part of it in a nomad's arkships, which aren't in the list of fleets.
+    pub arkship_power: f64,
     pub stations: Vec<(Named, usize)>,
 }
 
@@ -642,9 +650,14 @@ pub(crate) const RESOURCE_ORDER: [&str; 11] = [
 
 fn humanize_order(o: &FleetOrder) -> String {
     let clean = |s: &str| {
-        s.trim_end_matches("_fleet_order")
-            .trim_end_matches("_order")
-            .replace('_', " ")
+        let s = s
+            .trim_end_matches("_fleet_order")
+            .trim_end_matches("_order");
+        match s {
+            "cultural_envoy_automate" => "automatic".to_string(),
+            "cultural_envoy_convert" => "converting pops".to_string(),
+            _ => s.replace('_', " "),
+        }
     };
     let mut s = clean(&o.order);
     if let Some(sub) = &o.sub_order {
@@ -944,10 +957,19 @@ pub fn build(snap: &Snapshot, game: &GameData, cfg: &ExportConfig) -> Report {
             let base = d.get("EMPIRE_SIZE_BASE").copied().unwrap_or(100.0);
             cost_setting.unwrap_or(1.0) * (1.0 + pen * (size - base).max(0.0))
         });
+        let cost_step = stellaris_techtree::pace::difficulty_step(game, &snap.galaxy);
+        // levels already researched: each makes a repeatable tech's next one cost more
+        let levels: BTreeMap<&str, i64> = (r.researched.iter())
+            .map(|t| (t.tech.as_str(), t.level))
+            .collect();
         let tech = |k: &str| {
             let mut t = n.tech(k);
-            t.cost = t.base_cost.map(|c| c * cost_mult.unwrap_or(1.0));
-            t.cost_per_level = t.cost_per_level.map(|c| c * cost_mult.unwrap_or(1.0));
+            let mult = cost_mult.unwrap_or(1.0);
+            let level = levels.get(k).copied().unwrap_or(0);
+            t.cost = (game.techs.get(k))
+                .and_then(|x| stellaris_techtree::pace::price(x, level, mult, cost_step));
+            let by_tier = 1.0 + cost_step * t.tier.unwrap_or(0) as f64;
+            t.cost_per_level = t.cost_per_level.map(|c| c * by_tier * mult);
             if t.dangerous {
                 t.danger = stellaris_techtree::danger::danger_info(k, Some(snap), game).map(|d| {
                     let mut s = d.risk;
@@ -1022,6 +1044,9 @@ pub fn build(snap: &Snapshot, game: &GameData, cfg: &ExportConfig) -> Report {
         ResearchSection {
             found: r.tech_status_found,
             cost_mult,
+            cost_step,
+            difficulty: stellaris_techtree::pace::difficulty_name(&snap.galaxy),
+            nomadic: snap.empire.nomadic,
             empire_size: snap.economy.empire_size,
             cost_setting,
             speed_sources,
@@ -1252,17 +1277,25 @@ pub fn build(snap: &Snapshot, game: &GameData, cfg: &ExportConfig) -> Report {
             .filter(|f| f.kind == FleetKind::Civilian)
             .map(row)
             .collect();
+        let arkship_power = (snap.diplomacy.empires.iter())
+            .find(|e| e.header.country == snap.player.country)
+            .map_or(0.0, |e| e.arkship_power);
         FleetsSection {
-            // warships only (the game leaves army transports out of fleet power)
-            total_military_power: snap
-                .fleets
-                .iter()
-                .filter(|f| {
-                    f.kind == FleetKind::Military
-                        && f.ship_class.as_deref() == Some("shipclass_military")
-                })
-                .filter_map(|f| f.military_power)
-                .sum(),
+            // warships only (the game leaves army transports out of fleet power), special ones
+            // too, and a nomad's arkships
+            total_military_power: arkship_power
+                + (snap.fleets.iter())
+                    .filter(|f| {
+                        let class = f.ship_class.as_deref();
+                        f.kind == FleetKind::Military
+                            && matches!(
+                                class,
+                                Some("shipclass_military" | "shipclass_military_special")
+                            )
+                    })
+                    .filter_map(|f| f.military_power)
+                    .sum::<f64>(),
+            arkship_power,
             military,
             civilian,
             stations: snap.stations.iter().map(|(k, v)| (n.key(k), *v)).collect(),

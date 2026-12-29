@@ -9,7 +9,7 @@ use serde::Serialize;
 use crate::graph::{min_cut, Graph};
 use crate::megas::{split_stage, MegaRow};
 use crate::systems::SystemInfo;
-use crate::{day_text, k, month_text, pct, year_of, Ctx};
+use crate::{day_text, k, month_text, pct, share, year_of, Ctx};
 
 // ------------------------------------------------------------------ output shapes
 
@@ -857,6 +857,7 @@ pub fn threats(cx: &Ctx, sx: &BTreeMap<u64, SystemInfo>, megas: &[MegaRow]) -> T
     let jumps_opt = |d: u32| (d != u32::MAX).then_some(d);
     let our = cx.our_power;
     let card = |c: u64| cx.cards.get(&c).copied();
+    let at_war = |c: u64| card(c).is_some_and(|x| x.at_war_with_you);
     let ties = |c: u64| card(c).map(|x| x.ties.clone()).unwrap_or_default();
     let truce_end = |c: u64| {
         ties(c)
@@ -987,7 +988,26 @@ pub fn threats(cx: &Ctx, sx: &BTreeMap<u64, SystemInfo>, megas: &[MegaRow]) -> T
                 .filter(|c| c.kind == "awakened_fallen_empire")
                 .filter(|_| cx.fog.is_none_or(|f| f.met(a.id)))
                 .map(crate::fallen::awake_stance);
-        let (r, why) = if let Some((stance, hostile)) = woken {
+        // a war that is on comes before every guess about who might start one
+        let war = card(a.id).filter(|_| at_war(a.id));
+        let (r, why) = if let Some(c) = war {
+            let now = if c.declared_crisis {
+                "At war with you now, and the declared Crisis"
+            } else {
+                "At war with you now"
+            };
+            if a.near > 8 {
+                ("watch", format!("{now}. {}", away(a.near)))
+            } else if !a.route {
+                ("watch", format!("{now}. No way into your space yet"))
+            } else if a.side_power < 1.0 && cx.side_word(&ids, a.side_power).is_none() {
+                ("watch", format!("{now}. They have no fleet left"))
+            } else if a.ratio < 0.15 {
+                ("watch", format!("{now}. {p}"))
+            } else {
+                ("fortify", format!("{now}. {p}"))
+            }
+        } else if let Some((stance, hostile)) = woken {
             let ours = dip
                 .subjects
                 .iter()
@@ -1615,7 +1635,8 @@ pub fn threats(cx: &Ctx, sx: &BTreeMap<u64, SystemInfo>, megas: &[MegaRow]) -> T
         let blocked_other: Vec<&String> = w
             .blocked
             .iter()
-            .filter(|b| !b.starts_with("Truce"))
+            // what to take from an empire you're fighting is as good to know as before
+            .filter(|b| !b.starts_with("Truce") && !b.starts_with("You are already at war"))
             .collect();
         if !blocked_other.is_empty() {
             continue;
@@ -2554,14 +2575,14 @@ pub fn threats(cx: &Ctx, sx: &BTreeMap<u64, SystemInfo>, megas: &[MegaRow]) -> T
         let side_ids: Vec<u64> = a.side.iter().map(|x| x.0).collect();
         let fleet = if cx.side_word(&side_ids, a.side_power).is_none() {
             format!(
-                "{} {}: {}% of yours",
+                "{} {}: {} yours",
                 if a.side.len() > 1 {
                     "Their side's fleet"
                 } else {
                     "Fleet"
                 },
                 k(a.side_power),
-                pct(a.side_power, our)
+                share(a.side_power, our)
             )
         } else {
             cx.fleet_text(&side_ids, a.side_power).replacen(
@@ -2586,10 +2607,12 @@ pub fn threats(cx: &Ctx, sx: &BTreeMap<u64, SystemInfo>, megas: &[MegaRow]) -> T
             .overlord
             .filter(|_| !a.reason.ends_with("only declare war on its overlord"))
         {
-            facts.push(format!(
-                "Vassal of {}: vassals can only declare war on their overlord",
-                cx.ename(Some(o))
-            ));
+            let lord = cx.ename(Some(o));
+            facts.push(if at_war(a.id) {
+                format!("Vassal of {lord}")
+            } else {
+                format!("Vassal of {lord}: vassals can only declare war on their overlord")
+            });
         }
         let mut act = None;
         let mut map = BoardMap::default();
@@ -2647,7 +2670,7 @@ pub fn threats(cx: &Ctx, sx: &BTreeMap<u64, SystemInfo>, megas: &[MegaRow]) -> T
                 ));
             }
         }
-        if a.rating == "fortify" && a.plans_war.is_none() && !a.motive.is_empty() {
+        if a.rating == "fortify" && a.plans_war.is_none() && !a.motive.is_empty() && !at_war(a.id) {
             facts.push("Not preparing a war on you yet".into());
         }
         let group =

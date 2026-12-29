@@ -67,8 +67,9 @@ pub struct FactionCheck {
     /// Points the save's approval holds beyond the settled lines and modifiers:
     /// what the `unknown` demands add up to.
     pub unexplained: f64,
-    /// The save has an approval for this faction (a faction that just formed has none
-    /// yet: then nothing is inferred and the sum is the game files' count alone).
+    /// The save tells this faction's approval. The game leaves it out at 0% (factions go
+    /// without one for decades), so a missing one the game files also put at 0% is 0%. One
+    /// they put higher just formed: nothing is inferred, the sum is their count alone.
     pub saved: bool,
 }
 
@@ -1165,7 +1166,7 @@ pub fn politics(snap: &Snapshot, game: &GameData, naval: Option<(f64, f64)>) -> 
             computed,
             matches,
             unexplained,
-            saved: f.approval.is_some(),
+            saved: f.approval.is_some() || computed <= 0.0,
         });
     }
 

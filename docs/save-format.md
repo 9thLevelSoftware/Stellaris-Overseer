@@ -97,9 +97,15 @@ each with its own `name` and `country`. The dashboard lists them all and asks
 once per campaign which one is yours; with no answer it shows the first.
 Every country listed here is human; difficulty bonuses go to the others.
 
-`ideologies = { ideologies = { ... } }` holds the galaxy's ideologies (tenets
-such as Readiness, which adds naval capacity to soldiers). It is empty when
-none have been founded.
+`ideologies.ideologies.<id>` holds the galaxy's ideologies (Willpower DLC; empty
+when none have been founded): `type` (`materialist`, `xenophobe_militarist`, ...),
+`custodian`, `adopting_countries` (the CountryIds that adopted it) and
+`tenet_info[].tenet`, a key of the top-level `tenets` block, whose entries have
+the tenet's `type` (`common/ideologies/tenets`) and `tier` (from 1).
+
+`situations.situations.<id>` holds every empire's situations: `country`, `type`
+(`common/situations`), `stage` (counted from 0; a nomad's Operational Reserves at
+`stage=3` are in the fourth, High) and `approach`.
 
 Database blocks used: `country`, `colony`, `planets.planet`, `pop_groups`,
 `pop_jobs`, `districts`, `zone_slots` (4.6 on), `zones`, `buildings`,
@@ -470,7 +476,7 @@ prints "max: not found in save".
 | `planet` | **ColonyId** (despite the name). |
 | `size` | Number of pops in this group. |
 | `habitability` | Habitability of this species on this planet (0–1, shown as %). |
-| `happiness` | Happiness (0–1, shown as %). Never present for pre-sapients (`category="pre_sapients"`, none of 289 groups in a 4.5.4 and ten 4.6 saves): the game gives them no political power, so their happiness never counts. Shown as "-". |
+| `happiness` | Happiness (0–1, shown as %). Left out when it is exactly 100%: no 1 is written in about 1,600 groups of two 4.6.2 saves, nor in a 4.5.4 one or eleven other 4.6.2 ones, though many sit at 97 to 99%. A group the game hasn't worked out yet lacks it as well, but has no `power` either. Never present for pre-sapients (`category="pre_sapients"`, none of 289 groups in a 4.5.4 and ten 4.6 saves): the game gives them no political power, so their happiness never counts. Shown as "-". |
 | `ethos.ethics` / `ethos.pops` | The ethics this group's pops hold, by name, and how many pops hold each. They add up to the pops with an ethic; summed over your groups they match the country's `ethics_distribution` slot by slot (within 1%, as the country figure is cached monthly). |
 | `ethics_attraction` | One value per ethic, in the slot order below: how strongly the group is drawn to each. Values are already cut off: an ethic under `POP_ETHOS_MIN_ATTRACTION` (2.1 in 4.6.2) is stored as 0. The game rewrites it only when the group shifts, so it can be up to about a year old. |
 | `total_attraction` | The sum of `ethics_attraction` (66 of 66 groups). |
@@ -721,7 +727,8 @@ with `ship_class=shipclass_military_station` in the same system.
 ## Nomads
 
 Nomads (the Nomads DLC) own no systems and settle no planets. Read from a 4.5.4
-save with two AI nomads in it; no 4.6 save with a nomad has been checked yet.
+save with two AI nomads in it, and two 4.6.2 multiplayer saves of one campaign,
+12 years apart, with a player's nomad empire and four AI ones.
 
 | Path | Meaning |
 |------|---------|
@@ -732,12 +739,25 @@ save with two AI nomads in it; no 4.6 save with a nomad has been checked yet.
 | `starbase_mgr.starbases.<id>.level` | `starbase_level_civilian_arkship_*` for an arkship's own starbase, `starbase_level_waystation_*` for a waystation. |
 | `ships.<station>.resources` | What a waystation has collected and holds, by resource (`station` is the starbase's ShipId). An arkship or logistic ship has to pick it up. No budget line counts it, before or after. |
 | `starbase_mgr.starbases.<id>.variables.waystation_collection_fill` | How full it is, 0 to 1, as the game last noted it. At 1 whatever is full stops piling up. |
+| `country.<id>.waystation_networks_manager.connected_countries` | The empires its waylines count for: itself and those it has a Wayline Pact with. |
 | `waystation_networks.<id>.waystations` | StarbaseIds joined into one wayline. A megastructure nomads can build needs a waystation joined to one of level 2 or more (a Wayport). |
 
 A waystation's modules decide what it collects
 (`common/starbase_modules`, `collected_system_resources`), from every
-deposit in the system, whoever else has a mining station on it. In another
-empire's system it loses 25% without a Wayline Pact.
+deposit in the system, whoever else has a mining station on it. A month brings in
+the deposit × (1 + its level's `starbase_collected_system_resources_mult`
+(`common/ship_sizes/00_waystations.txt`) + the empire's own
+`starbase_collected_system_resources_mult` and `..._<resource>_mult` + the body's
+station bonuses − 0.25 in the space of an empire without a Wayline Pact).
+Checked on nine waystations that had been filling up for years: the amounts
+held of different resources come to the same number of months within 1% where
+no bonus had changed (energy 181.1 and nanites 180.8 at one, rare crystals
+180.6 at another). Nothing a nomad owns pays its deposit straight into the
+monthly income: three nomads with a dozen furnaces and swarms book none.
+
+Research a ship picks up goes into `standard_economy_module.resources` and from
+there into the tech, without the research speed bonus: 4607.33 × 1.97 + 269.41
+is the 9345.85 one tech gained in a month.
 
 Nomads ignore closed borders, unless they were expelled:
 `country.<id>.flags.expelled_from_<CountryId>` (the flag the game's scripts set;
@@ -851,7 +871,8 @@ civilisations, factions and event countries are left out.
 
 | Field | Meaning |
 |-------|---------|
-| `military_power` | Fleet power as the game shows it: warships only. |
+| `military_power` | Fleet power as the game shows it: warships only, and a nomad's arkships (`properties.station` and `.mobile` both `yes`). It leaves out special ships (`ship_class=shipclass_military_special`: Behemoths, Colossi, Star-Eaters): an empire with 41 million in Behemoths has 315,589 here. The Empires view and the map add them and say so. |
+| `flags.declared_crisis` | The Galactic Community declared it the Crisis. |
 | `economy_power`, `tech_power` | The game's own ratings. |
 | `victory_rank` | Place in the victory score. |
 | `num_pops` | Pops in the empire. Not in saves from before 4.6 (none of 81 countries in a 4.5.4 save); only there the Empires view uses the sum over its colonies in `owned_planets`, which equals `num_pops` for all 57 countries of the 4.6.1 save. Your own empire's report keeps it as not found and shows the sum beside it. |
@@ -991,7 +1012,9 @@ names; their map RGB is `map = rgb { }` in the game's `flags/colors.txt`),
 | `ai.prepare_war`, `ai.target`, `ai.prepare_war_date_start`, `ai.prepare_war_date` | An AI getting ready for war: whom, since when and until when. |
 | `relations_manager.relation[]` | `closed_borders`, `is_rival` and `alliance` between every pair. Closed borders only matter between empires: the map ignores them for fauna and other non-empire countries. |
 
-For the player's own country it also reads `ascension_perks`, `menace_perks`,
+For the player's own country it also reads `ascension_perks`,
+`crisis_progression.level` (written once for each level reached on a crisis
+path; `common/crisis_levels` lists the menace perks each gives, all of them),
 `timed_modifier.items[].modifier`, `events.special_project[].special_project`,
 `founder_species_ref` → `species_db.<id>.class`, each relation's `contact`,
 `hostile` and `killed_ships`, and `first_contact.contacts` →
@@ -1309,11 +1332,23 @@ own enlarged PNG (see "Game art").
 
 ## Research cost for your empire (game files, not the save)
 
-The save stores only base costs. What a tech costs the empire is the
-game-file `cost` × the galaxy's `technology` cost setting × (1 +
+The save stores only base costs. What a tech costs the empire is
+(game-file `cost` + `cost_per_level` × the levels researched) × (1 + difficulty
+step × tier) × the galaxy's `technology` cost setting × (1 +
 `EMPIRE_SIZE_TECH_COST_PENALTY` × (empire size − `EMPIRE_SIZE_BASE`)), with
 both defines read from `common/defines` (0.002 and 100 in 4.6.2). Empire size
-765 gives × 2.33. Repeatable techs add `cost_per_level` for each level.
+765 gives × 2.33.
+
+The difficulty step is `TECH_COST_DIFFICULTY_SCALE_MULT` (0.025) × the galaxy's
+`technology_difficulty_scale` ("Difficulty Adjusted Technology Costs": off 0, low
+1, normal 2, high 3, extreme 4) × its `difficulty` (civilian 0 to grand admiral
+6), after the developers' formula in dev diary 328. On grand admiral with the
+normal setting a tier 5 tech costs 2.5 times as much. Checked on two 4.6.2 saves
+(22 empires, 282 techs begun, grand admiral): in every tier the most points any
+tech held were just under this price and over what one tier less would give,
+bar one event tech whose points a script sets; and what one empire finished in
+the 12 years between them comes to the research it made.
+
 "Time left" is the cost still to pay divided by the progress a month: this
 month's research income for that area (`budget.current_month`) × (1 +
 `all_technology_research_speed` + `country_<area>_tech_research_speed` +
@@ -1324,8 +1359,9 @@ Checked on a 2302–2303 campaign: progress between the autosaves of 2302.07.01,
 and the modifiers sum to 0.42 (Discovery finisher +10%, the head of research's
 seat +10% at skill 5, Administrative AI +5%, a scientist councillor's subclass
 +5%, the ruler's subclass +5%, Inquisitive +2%, Paranoid −5%, and the
-no-focus research policy +10% in each area). Research cost modifiers other
-than empire size and the galaxy setting were not found in 4.6.2's files.
+no-focus research policy +10% in each area). On the two 4.6.2 multiplayer saves
+it fits only with the situation's stage (+10%) and the crisis path's menace perks
+(+25% for one empire, +15% society for the other) counted.
 
 ## Research pace against other empires (game files and save)
 
@@ -1416,7 +1452,16 @@ them (each source's numeric `modifier` fields add together):
 - civics and origin, ethics and authority (`modifier` / `country_modifier`);
 - policies (`common/policies`, the chosen `option`'s `modifier`) and edicts;
 - modifiers on the empire (`country.<id>.timed_modifier.items[].modifier`,
-  looked up in `common/static_modifiers`);
+  looked up in `common/static_modifiers`), × their `multiplier` when they have
+  one;
+- its situations: `modifier` and `triggered_modifier` of the situation, its
+  stage and its approach (`common/situations`);
+- the tenets of the ideology it adopted, at their tier
+  (`triggered_country_modifier` in `common/ideologies/tenets`);
+- the menace perks of every crisis level it reached (`common/menace_perks`); of a
+  perk's `swap_type`s the first whose `trigger` holds;
+- a tech whose `technology_swap` holds for the empire counts with the swap's
+  modifiers instead of its own, unless it has `inherit_effects = yes`;
 - the council (`council_positions.council_positions`, entries whose `country`
   is the player): each seat's `modifier` × its leader's skill (`level` +
   `bonus_skill_level`), and the `councilor_modifier` of every trait of each
@@ -1567,7 +1612,9 @@ game files:
   `pop_ethic_<ethic>_attraction_mult` (−0.75 and +1 in 4.6.2).
 - **Approval levels**: `POP_FACTION_APPROVAL_VERY_LOW` 0.2, `_LOW` 0.4,
   `_HIGH` 0.6, `_VERY_HIGH` 0.8; the effect on members is the
-  `faction_approval_<level>` static modifier's `pop_happiness`. A value
+  `faction_approval_<level>` static modifier's `pop_happiness`. The save leaves `faction_approval` out at 0%: 26 factions had none in
+  two saves 12 years apart. A faction without one that the game files put higher
+  has just formed. A value
   exactly on a line belongs to the level above it: 511 of 512 groups'
   `approval_modifier` in a 4.6.2 save follow that rule. Percentages are
   rounded so they never cross a line (59.999% shows as 59%).
@@ -1577,8 +1624,7 @@ game files:
   `total_potential_members`, whichever is more. New factions form at most
   every `POP_FACTION_CREATION_COOLDOWN` (180) days.
 - **Not in the save**: what makes up a pop group's attraction (the game's
-  tooltip shows it), and the ideology system's data in saves without the
-  Willpower DLC (`ideologies` is empty).
+  tooltip shows it).
 
 ### Faction approval and what to fix
 

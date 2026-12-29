@@ -38,6 +38,8 @@ fn common_art_resolves_and_renders() {
         ("civics", "civic_distinguished_admiralty"),
         ("authority", "auth_dictatorial"),
         ("origin", "origin_lost_colony"),
+        // named in its own definition only
+        ("origin", "origin_ocean_machines"),
         ("traditions", "tradition_discovery"),
         ("traditions", "tr_discovery_adopt"),
         ("perks", "ap_technological_ascendancy"),

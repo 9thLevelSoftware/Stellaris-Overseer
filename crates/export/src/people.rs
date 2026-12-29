@@ -517,12 +517,22 @@ pub fn people(snap: &Snapshot, game: &GameData) -> Option<PeopleSection> {
             "average"
         })
     };
+    let politics = {
+        let naval = stellaris_techtree::naval::naval_capacity(snap, game);
+        let used = snap.economy.naval_capacity_used.or(naval.used);
+        let max = snap.economy.naval_capacity_max.or(Some(naval.max));
+        crate::politics::politics(snap, game, used.zip(max))
+    };
+    // the save leaves a faction's approval out at 0% (see `FactionCheck::saved`)
+    let at_zero =
+        |id: u64| (politics.iter().flat_map(|p| p.checks.iter())).any(|c| c.id == id && c.saved);
     let factions = p
         .factions
         .iter()
         .map(|f| {
             let ethic = m.faction_ethics.get(&f.kind);
-            let b = f.approval.and_then(band);
+            let approval = f.approval.or_else(|| at_zero(f.id).then_some(0.0));
+            let b = approval.and_then(band);
             FactionRow {
                 id: f.id,
                 kind: type_name(&f.kind),
@@ -533,7 +543,7 @@ pub fn people(snap: &Snapshot, game: &GameData) -> Option<PeopleSection> {
                     .unwrap_or_else(|| type_name(&f.kind).name),
                 ethic: ethic.map(|e| n.key(e)),
                 support: f.support,
-                approval: f.approval,
+                approval,
                 band: b,
                 member_happiness: b
                     .and_then(|b| sm(&format!("faction_approval_{b}"), "pop_happiness")),
@@ -590,12 +600,7 @@ pub fn people(snap: &Snapshot, game: &GameData) -> Option<PeopleSection> {
             attraction_mult: sm("pop_recently_conquered", "pop_government_ethic_attraction"),
             happiness: sm("pop_recently_conquered", "pop_happiness"),
         }),
-        politics: {
-            let naval = stellaris_techtree::naval::naval_capacity(snap, game);
-            let used = snap.economy.naval_capacity_used.or(naval.used);
-            let max = snap.economy.naval_capacity_max.or(Some(naval.max));
-            crate::politics::politics(snap, game, used.zip(max))
-        },
+        politics,
         rules: PeopleRules {
             approval_very_low: vlow,
             approval_low: low,

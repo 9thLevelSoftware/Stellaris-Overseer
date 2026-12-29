@@ -12,6 +12,17 @@ use super::Ctx;
 use crate::model::*;
 
 /// Parses a database entry as a block (None for missing / `none`).
+/// A pop group's happiness, 0 to 1. The game leaves it out when it is exactly 100%: no save
+/// ever has a 1 there, though many groups sit just below it. Groups it hasn't worked out yet
+/// lack it as well, and so do pre-sapients, but those have no political `power` either.
+fn happiness(group: &Block) -> Option<f64> {
+    let whole = || {
+        let grown = group.path(&["key", "category"]).and_then(Node::as_str) != Some("pre_sapients");
+        (grown && group.has("power")).then_some(1.0)
+    };
+    group.f64("happiness").or_else(whole)
+}
+
 pub(crate) fn block_of(node: Option<Node>) -> Option<Block> {
     match node {
         Some(Node::Block(b)) => Some(b),
@@ -79,7 +90,7 @@ fn planet(ctx: &Ctx, colony_id: ColonyId, col: &Block) -> Result<Planet> {
                     .and_then(Node::as_str)
                     .map(String::from),
                 size: g.f64("size").unwrap_or(0.0),
-                happiness: g.f64("happiness"),
+                happiness: happiness(&g),
                 habitability: g.f64("habitability"),
                 ethics: pop_ethos(&g),
                 attraction: g
@@ -458,6 +469,22 @@ mod tests {
     const V45: &str = "Cygnus v4.5.4";
     const V46: &str = "Corona Borealis v4.6.2";
     const NO_QUEUE: &str = "construction={ queue_mgr={ queues={ } } item_mgr={ items={ } } }";
+
+    #[test]
+    fn happiness_left_out_is_full() {
+        let group = |src: &str| {
+            let doc = stellaris_core::clausewitz::parse_document(src.as_bytes()).unwrap();
+            happiness(&doc)
+        };
+        let of = |cat: &str, rest: &str| {
+            group(&format!("key={{ species=1 category=\"{cat}\" }} {rest}"))
+        };
+        assert_eq!(of("ruler", "power=25 happiness=0.97"), Some(0.97));
+        assert_eq!(of("ruler", "power=25"), Some(1.0));
+        // not worked out yet, and pre-sapients, which have no political power
+        assert_eq!(of("civilian", "size=0"), None);
+        assert_eq!(of("pre_sapients", "size=300"), None);
+    }
 
     /// A one-colony save. `districts` and `extra` are spliced in, so one test can
     /// write districts the 4.5 way and another the 4.6 way.

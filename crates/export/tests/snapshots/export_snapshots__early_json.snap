@@ -1,5 +1,6 @@
 ---
 source: crates/export/tests/export_snapshots.rs
+assertion_line: 100
 expression: "serde_json::to_string_pretty(&v).unwrap()"
 ---
 {
@@ -896,6 +897,7 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
     "wars": [],
     "you": {
       "adjective": "Human",
+      "arkship_power": 0.0,
       "at_war_with_you": false,
       "authority": {
         "key": "auth_dictatorial",
@@ -921,6 +923,7 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
       "colonies": 1,
       "communications": true,
       "controlled": 1,
+      "declared_crisis": false,
       "designs": [],
       "economy_power": 1.0,
       "empire_size": 50.0,
@@ -1008,6 +1011,8 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
       "pops": null,
       "power": 208.96875,
       "power_rank": 22,
+      "special_power": 0.0,
+      "special_ships": [],
       "species": [
         {
           "founder": true,
@@ -1107,6 +1112,7 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
     }
   },
   "fleets": {
+    "arkship_power": 0.0,
     "civilian": [
       {
         "admiral": "Aaron Patterson (lvl 1)",
@@ -4307,6 +4313,7 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
       "minerals": 10.0
     },
     "modifiers": [],
+    "nomadic": false,
     "owned": [],
     "recorded_upkeep": {},
     "station_bonus": {
@@ -4969,8 +4976,11 @@ expression: "serde_json::to_string_pretty(&v).unwrap()"
     "category_speed": {},
     "cost_mult": 1.0,
     "cost_setting": 1.0,
+    "cost_step": 0.0,
+    "difficulty": "Captain",
     "empire_size": 50.0,
     "found": true,
+    "nomadic": false,
     "repeatable_levels": [],
     "researched_count": 31,
     "speed_sources": [

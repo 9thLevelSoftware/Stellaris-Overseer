@@ -557,6 +557,8 @@ fn build(cfg: &ResolvedConfig, info: &SaveFileInfo, country: Option<u64>) -> Res
         Some(&save.meta.version),
     )?;
     stellaris_gamedata::mods::add_text(&mut game.loc, &cfg.mod_dirs(), &save.meta.mods);
+    game.loc
+        .name_ideology(snap.ideology.as_ref().map(|i| i.kind.as_str()));
     let export_cfg = ExportConfig::load_or_default(cfg.export_config.as_deref())?;
 
     // The views always get every section; copying follows export.toml.

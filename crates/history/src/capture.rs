@@ -123,7 +123,8 @@ impl Reader<'_> {
                     ethics: e.header.ethics.clone(),
                     government: e.header.government.clone(),
                     capital: e.header.capital.map(|c| c.0),
-                    fleet_power: e.military_power.map(r),
+                    // special ships (Behemoths...) count, as on the Empires page
+                    fleet_power: e.military_power.map(|p| r(p + e.special_power)),
                     station_power: r(e.station_power),
                     economy: e.economy_power.map(r),
                     tech: e.tech_power.map(r),

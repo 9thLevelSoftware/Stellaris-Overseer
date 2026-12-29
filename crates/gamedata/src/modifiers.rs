@@ -69,6 +69,50 @@ pub struct ModifierDefs {
     /// `triggered_country_modifier` blocks, with inline scripts expanded.
     #[serde(default)]
     pub held: BTreeMap<String, HeldMods>,
+    /// `common/technology`: a tech's `technology_swap` blocks, in order. The game uses the
+    /// first whose `trigger` holds in place of the tech's own effects.
+    #[serde(default)]
+    pub tech_swaps: BTreeMap<String, Vec<TechSwap>>,
+    /// `common/situations`: what each situation adds to the country that has it.
+    #[serde(default)]
+    pub situations: BTreeMap<String, SituationMods>,
+    /// `common/ideologies/tenets`: what each tier of a tenet adds to the empires that
+    /// adopted the ideology (`triggered_country_modifier`).
+    #[serde(default)]
+    pub tenets: BTreeMap<String, TenetMods>,
+    /// `common/crisis_levels`: the menace perks a level gives (all of them).
+    #[serde(default)]
+    pub crisis_levels: BTreeMap<String, Vec<String>>,
+    /// `common/menace_perks`: `modifier`, and each `swap_type`'s own (`triggered`), of which
+    /// the game uses the first whose `trigger` holds.
+    #[serde(default)]
+    pub menace_perks: BTreeMap<String, HeldMods>,
+}
+
+/// One `technology_swap` (common/technology/000_documentation.txt).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TechSwap {
+    pub trigger: Cond,
+    /// Whether the tech's own modifiers still count (`inherit_effects`, no by default).
+    pub inherit: bool,
+    pub fields: Fields,
+}
+
+/// A situation's modifiers (common/situations/99_README_SITUATIONS.txt): its own, those of
+/// the stage it is in and those of the approach picked.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SituationMods {
+    pub own: HeldMods,
+    /// In order: the save's `stage` counts from 0.
+    pub stages: Vec<(String, HeldMods)>,
+    pub approaches: BTreeMap<String, HeldMods>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct TenetMods {
+    /// The tier the first of `tiers` stands for.
+    pub first_tier: i64,
+    pub tiers: Vec<Vec<Triggered>>,
 }
 
 /// One `triggered_*modifier` block.
@@ -242,7 +286,139 @@ impl ModifierDefs {
         ] {
             read_held(&common, dir, kind, blocks, vars, warnings, &mut m.held);
         }
+        m.read_states(&common, vars, warnings);
         m
+    }
+
+    /// What an empire's circumstances add: swapped techs, situations, ideology tenets and
+    /// crisis levels.
+    fn read_states(&mut self, common: &Path, vars: &ScriptVars, warnings: &mut Vec<String>) {
+        for (_, doc) in load_dir(&common.join("technology"), warnings) {
+            let local = vars.with_local(&doc);
+            for (key, b) in definitions(&doc) {
+                let swaps: Vec<TechSwap> = b
+                    .get_all("technology_swap")
+                    .filter_map(|n| n.as_block())
+                    .filter_map(|sw| {
+                        Some(TechSwap {
+                            trigger: Cond::from_block(sw.block("trigger")?),
+                            inherit: sw.string("inherit_effects").as_deref() == Some("yes"),
+                            fields: sum_blocks(sw, &["modifier"], &local),
+                        })
+                    })
+                    .collect();
+                if swaps.is_empty() {
+                    self.tech_swaps.remove(key);
+                } else {
+                    self.tech_swaps.insert(key.to_string(), swaps);
+                }
+            }
+        }
+        for (_, doc) in load_dir(&common.join("situations"), warnings) {
+            let local = vars.with_local(&doc);
+            for (key, raw) in definitions(&doc) {
+                let b = crate::script::expand_inline(raw, common);
+                let s = SituationMods {
+                    own: state_mods(&b, &local),
+                    stages: b
+                        .block("stages")
+                        .map(|st| {
+                            st.fields
+                                .iter()
+                                .filter_map(|f| {
+                                    let sb = f.value.as_block()?;
+                                    Some((f.key.clone(), state_mods(sb, &local)))
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                    approaches: b
+                        .get_all("approach")
+                        .filter_map(|n| n.as_block())
+                        .filter_map(|a| Some((a.string("name")?, state_mods(a, &local))))
+                        .collect(),
+                };
+                self.situations.insert(key.to_string(), s);
+            }
+        }
+        for (_, doc) in load_dir(&common.join("ideologies/tenets"), warnings) {
+            let local = vars.with_local(&doc);
+            // some tenets are written by inline scripts at the top of the file
+            let doc = crate::script::expand_inline(&doc, common);
+            for (key, b) in definitions(&doc) {
+                let tiers: Vec<Vec<Triggered>> = b
+                    .get_all("tier")
+                    .filter_map(|n| n.as_block())
+                    .map(|t| {
+                        t.get_all("triggered_country_modifier")
+                            .filter_map(|n| n.as_block())
+                            .filter_map(|tb| triggered_block(tb, &local))
+                            .collect()
+                    })
+                    .collect();
+                if !tiers.is_empty() {
+                    let first_tier = b.f64("first_tier").map_or(1, |v| v as i64);
+                    self.tenets
+                        .insert(key.to_string(), TenetMods { first_tier, tiers });
+                }
+            }
+        }
+        for (_, doc) in load_dir(&common.join("crisis_levels"), warnings) {
+            for (key, b) in definitions(&doc) {
+                let perks: Vec<String> = b
+                    .block("perks")
+                    .map(|p| {
+                        p.items
+                            .iter()
+                            .filter_map(|n| n.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                self.crisis_levels.insert(key.to_string(), perks);
+            }
+        }
+        for (_, doc) in load_dir(&common.join("menace_perks"), warnings) {
+            let local = vars.with_local(&doc);
+            for (key, raw) in definitions(&doc) {
+                let b = crate::script::expand_inline(raw, common);
+                let swaps = b
+                    .block("swappable_data")
+                    .into_iter()
+                    .flat_map(|d| d.get_all("swap_type"))
+                    .filter_map(|n| n.as_block())
+                    .filter_map(|sw| {
+                        let fields = sum_blocks(sw, &["modifier"], &local);
+                        (!fields.is_empty()).then(|| Triggered {
+                            potential: sw
+                                .block("trigger")
+                                .map(Cond::from_block)
+                                .unwrap_or(Cond::All(Vec::new())),
+                            fields,
+                            mult: None,
+                            mult_script: None,
+                        })
+                    })
+                    .collect();
+                let mods = HeldMods {
+                    fields: sum_blocks(&b, &["modifier"], &local),
+                    triggered: swaps,
+                };
+                self.menace_perks.insert(key.to_string(), mods);
+            }
+        }
+    }
+}
+
+/// `modifier` and `triggered_modifier` of a situation, a stage or an approach: both apply to
+/// the country that has the situation (`target_modifier` goes to the target instead).
+fn state_mods(b: &Block, local: &ScriptVars) -> HeldMods {
+    HeldMods {
+        fields: sum_blocks(b, &["modifier"], local),
+        triggered: b
+            .get_all("triggered_modifier")
+            .filter_map(|n| n.as_block())
+            .filter_map(|tb| triggered_block(tb, local))
+            .collect(),
     }
 }
 
