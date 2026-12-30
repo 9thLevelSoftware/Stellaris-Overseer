@@ -1,12 +1,22 @@
 """Writes RELEASE_NOTES.md for the release workflow.
 
-Collects what changed since the previous version tag: the commit messages
-(subject and description), a list of every changed file, each code file's diff
-and the notes of the last few releases (so nothing is announced twice). With a GEMINI_API_KEY it asks
-Gemini to turn that into plain-language notes for players; without one, or if
-every model fails, it lists the commit messages by kind instead.
+There are two ways to the notes, chosen by the commits themselves.
 
-Releases go to Gemini in one prompt with every diff whole, up to about
+Commits that describe themselves: when the commits since the previous version tag
+say in bullets what changed for players, those bullets are the notes' facts. Gemini
+gets them numbered, without the code, and only rewords, groups and sorts them. Every
+line it writes names the facts it comes from, and the script checks the answer: a fact
+that's missing is added in its own words, a line without one is dropped, and a line
+that says more than its facts goes back to their wording (see check_notes). A commit
+with only a title brings its diff along. Without a GEMINI_API_KEY, or if every model
+fails, the facts themselves are the notes.
+
+Commits with only a title: collects the commit messages, a list of every changed file,
+each code file's diff and the notes of the last few releases (so nothing is announced
+twice), and asks Gemini to turn that into plain-language notes for players; without a
+key, or if every model fails, it lists the commit messages by kind instead.
+
+Such a release goes to Gemini in one prompt with every diff whole, up to about
 230,000 tokens, which a Flash model reads in seconds; tested against summaries
 of parts, this gave the most accurate notes. Only a bigger release is split
 into parts by area of the code: a Flash model reads each part in full and lists
@@ -110,6 +120,11 @@ CALL_TIMEOUT_MS = 120_000    # one request; Google stops working on it after thi
 SLOW_BUSY = 30               # "overloaded" after this many seconds: the model is too busy to try again
 MAX_WAIT = 65                # longest wait for a per-minute limit before moving on
 TRIES_PER_MODEL = 2
+# notes from the commits' own descriptions: a short prompt, and good notes without Gemini too
+FACTS_SECONDS = 300
+FACTS_QUICK_SECONDS = 90     # of those, kept for the small models, which answer when the strong ones are too busy
+FACTS_CALL_TIMEOUT_MS = 60_000
+TITLE_ONLY_BUDGET = 60_000   # characters of code that commits with only a title may bring along
 NO_QUOTA, DAY_USED, GONE, SLOW, BUSY = ('this model has no free quota', "today's limit for this model is used up",
                                         'model not available', 'too slow to answer right now',
                                         'too busy right now')
@@ -395,9 +410,11 @@ def sort_commits(commits, repo=None, lookup=pull_request_of):
         if not found:
             continue
         cat, text = found
+        c['kind'], c['title'], c['pr'] = cat, text, pr[0] if pr else None
         if pr:
             text = f"{text} (#{pr[0]})"
         if text in processed[cat] or text in (t for t, *_ in detailed[cat]):
+            c['kind'] = None
             continue
         # a fix of code no release had yet repaired nothing players saw: the new thing it belongs
         # to is listed already, so the plain list leaves it out; Gemini still reads it, told so
@@ -789,6 +806,248 @@ and changed behaviour.
         return '\n'.join(out)
 
 
+# ------------------------------------------------------------------ notes from the commits' own descriptions
+#
+# A model given all the code and asked for notes leaves things out and makes things up, the weaker
+# the worse, and on a free key it's often a weak one that answers. When the commits say what changed
+# for players, there is nothing to find out: the bullets are facts, and the model only words them.
+
+BULLET = re.compile(r'^\s*[-*\u2022]\s+(\S.*)$')
+CHECKBOX = re.compile(r'^\[[ xX]\]')
+INTERNAL = re.compile(r'\s*\((?:internal|not in the notes)\)\s*$', re.I)
+# a bullet about one of these isn't for players (the run's page lists what was left out)
+DOCS_ONLY = ['docs', 'documentation', 'readme', 'ci', 'workflow', 'unit test', 'unit tests']
+# how a bullet says that something was wrong
+WAS_WRONG = re.compile(r'\b(no longer|not [\w ]{0,20}any ?more|instead of|stops?|wrong(ly)?|missing|cut off|'
+                       r'too (high|low|big|small|wide|long|short|many|few|much))\b', re.I)
+# words that turn a fact into a bigger claim or a different place: fine when the fact has them too
+CLAIMS = re.compile(r"\b(panels?|pages?|tabs?|views?|windows?|screens?|buttons?|menus?|dialogs?|sections?|popups?|"
+                    r"always|never|fully|completely|entirely|exactly|precisely|perfectly|guarantee\w*|ensur\w+|"
+                    r"match\w*|sometimes|occasionally|often|usually|rarely|instantly|significantly|greatly|"
+                    r"faster|quicker|smoother|seamless\w*|automatically|real[- ]time|up[- ]to[- ]date|crash\w*|"
+                    r"fail\w*|every|all|any)\b", re.I)
+
+
+def bullets(body):
+    """A commit description's bullets, each on one line; the lines it wraps onto are joined. Task-list
+    checkboxes, such as a pull request template's, and other text aren't bullets."""
+    out, open_bullet = [], False
+    for line in body.splitlines():
+        m = BULLET.match(line)
+        if m:
+            open_bullet = not CHECKBOX.match(m.group(1))
+            if open_bullet:
+                out.append(m.group(1).strip())
+        elif open_bullet and line[:1] in (' ', '\t') and line.strip():
+            out[-1] += ' ' + line.strip()
+        else:
+            open_bullet = False
+    return out
+
+
+def for_players(bullet):
+    return not INTERNAL.search(bullet) and not has_word(bullet.lower(), DOCS_ONLY)
+
+
+def fact_kind(text, commit_kind, new):
+    """(section, sure) for a fact. Something no release had yet is never a bug fix. `sure` when the
+    fact itself says that something was wrong. In a commit that adds something, "instead of" and the
+    like describe the new thing, so there only the plain words for a fix count."""
+    if new:
+        return FEATURES, True
+    if first_word(text) in FIX_VERBS or re.search(r'\bno longer\b', text, re.I) \
+            or commit_kind == FIXES and WAS_WRONG.search(text):
+        return FIXES, True
+    return commit_kind, False
+
+
+def read_facts(commits):
+    """([fact], [bullets left out]): what changed for players, one fact per bullet, or the title for a
+    commit without any. Reads what sort_commits found out about each commit. A fact is a dict: id,
+    text, kind, sure, new (all its code came after the last release), title (its commit's), titled
+    (it is only a title, so its code is needed) and pr."""
+    facts, left_out = [], []
+    for c in commits:
+        if not c.get('kind'):
+            continue
+        found = bullets(c['body'])
+        kept = [b for b in found if for_players(b)]
+        left_out += [b for b in found if b not in kept]
+        new = only_new(c.get('origin'))
+        for text in kept or ([] if found else [c['title']]):
+            text = tidy(text)
+            kind, sure = fact_kind(text, c['kind'], new)
+            facts.append({'id': len(facts) + 1, 'text': text, 'kind': kind, 'sure': sure, 'new': new,
+                          'optional': new and c['kind'] == FIXES, 'title': c['title'], 'titled': not found,
+                          'sha': c['sha'], 'pr': c.get('pr')})
+    return facts, left_out
+
+
+def code_of(sha):
+    """[(path, diff)] of one commit's changes to the app."""
+    out = []
+    for path in git('show', '--name-only', '--format=', sha).splitlines():
+        if path.strip() and not is_noise(path) and not is_data(path):
+            out.append((path, git('show', '-U2', '--no-color', '--format=', sha, '--', path)))
+    return [(p, d) for p, d in out if d.strip()]
+
+
+class Facts:
+    """The notes' facts, the prompt that asks for their wording, and the check of the answer."""
+
+    def __init__(self, commits):
+        self.items, self.left_out = read_facts(commits)
+        self.code = {f['id']: code_of(f['sha']) for f in self.items if f['titled']}
+        self.best = None       # the best answer so far that wasn't good enough to stop at
+        self.report = []       # what the check changed, for the log and the run's page
+
+    def enough(self):
+        """Whether the commits describe the release: some do, and the code of the ones that don't is
+        small enough to send along."""
+        return (any(not f['titled'] for f in self.items)
+                and sum(len(d) for code in self.code.values() for _, d in code) <= TITLE_ONLY_BUDGET)
+
+    def prompt(self):
+        lines, title = [], None
+        for f in self.items:
+            if f['titled']:
+                lines.append(f"\n{f['id']}. {f['text']} (title only: read its code below)")
+                title = None
+                continue
+            if f['title'] != title:
+                title = f['title']
+                lines.append(f"\nFrom \"{title}\":")
+            note = (' (part of something new in this release: join it to that, or leave it out)'
+                    if f['optional'] else '')
+            lines.append(f"{f['id']}. {f['text']}{note}")
+        code = ''
+        for f in self.items:
+            if f['titled'] and self.code[f['id']]:
+                code += f"\nCODE OF CHANGE {f['id']}:\n" + ''.join(d for _, d in self.code[f['id']])
+        return f"""You write the release notes for {APP}
+Write the notes for players, not for developers.
+
+THE CHANGES (numbered; everything you may say is in here):
+{chr(10).join(lines).strip()}
+{code}
+RULES:
+- Every number appears in the notes exactly once. Start each bullet with the numbers it is made from, in square
+  brackets, then a short bold name, a colon and one or two sentences: "- [3] **Tech costs**: ...". Join numbers,
+  as in "- [4, 7] **Galaxy map**: ...", only when they are about the same thing; else give each its own bullet.
+- Say what the change says and nothing more. Don't add a reason, a benefit, a promise or a detail it doesn't
+  mention, and don't make it bigger or smaller: no "ensuring ...", "always", "every" or "sometimes" of your own,
+  and call something a page, panel or button only when the change does.
+- Use plain words a Stellaris player understands, and whole sentences. Never mention code, files, tests or builds.
+- "### 🚀 Features" is for something players couldn't see or do before, "### 🐞 Bug Fixes" for something that was
+  wrong, "### 🛠️ Improvements" for something that got better. A fix for a thing that is itself new in this list
+  isn't a bug fix, since no player ever had it: join it to that thing.
+- Never use a dash between words or parts of a sentence. Use a comma, a colon, brackets or a new sentence.
+- Use exactly these headings, in this order, and only the ones with bullets under them:
+  ### 🚀 Features
+  ### 🐞 Bug Fixes
+  ### 🛠️ Improvements
+- Return only the headings and bullets: no title, intro, outro or thanks, no code fences, no pull request numbers.
+"""
+
+    def own_words(self, facts):
+        """The facts as they were written, as sentences."""
+        return ' '.join(f['text'] + ('' if f['text'].endswith(('.', '!', '?')) else '.') for f in facts)
+
+    def plain(self):
+        """The notes without Gemini: every fact in its own words, under the section its kind names."""
+        sections = {cat: [] for cat in CATEGORIES}
+        for f in self.items:
+            if not f['optional']:
+                sections[f['kind']].append(f"- {f['text']}{f' (#' + str(f['pr']) + ')' if f['pr'] else ''}")
+        return '\n\n'.join(f"### {cat}\n" + '\n'.join(rows) for cat, rows in sections.items() if rows)
+
+    def too_much(self, text, facts):
+        """What a line claims that none of its facts does: words from CLAIMS, or a number. Nothing for a
+        change with only a title, whose code says more than the title."""
+        if any(f['titled'] for f in facts):
+            return []
+        source = ' '.join(f"{f['text']} {f['title']}" for f in facts).lower()
+        said = [m.group(0) for m in CLAIMS.finditer(text)] + re.findall(r'\d[\d.,]*\d|\d', text)
+        stem = lambda w: re.sub(r'(ing|ed|es|s)$', '', w.lower())
+        return list(dict.fromkeys(w for w in said if stem(w) not in source))
+
+    def check_notes(self, answer):
+        """(notes, report, share of lines put back) from a model's answer; None when it's no use.
+
+        Every line must name its facts. A line that names none is dropped, and a fact no line names is
+        added in its own words. A line that claims more than its facts gets their wording, under its own
+        bold name. A fact that says something was wrong is a bug fix, not an improvement; one that says
+        nothing of the kind, or that no release had yet, isn't one."""
+        tidied = tidy_notes(answer)
+        if not tidied:
+            return None
+        by_id = {f['id']: f for f in self.items}
+        used, rows, report, cat = set(), [], [], None
+        for line in tidied.splitlines():
+            head = next((c for c in CATEGORIES if line.strip() == f'### {c}'), None)
+            if head:
+                cat = head
+            elif re.match(r'\s*[-*+]\s', line):
+                rows.append([cat, re.sub(r'^\s*[-*+]\s+', '', line).strip()])
+            elif line.strip() and rows:
+                rows[-1][1] += ' ' + line.strip()
+        lines, put_back = {c: [] for c in CATEGORIES}, 0
+        for cat, text in rows:
+            named = [int(n) for g in re.findall(r'\[([\d,;&\s]+)\]', text) for n in re.findall(r'\d+', g)]
+            text = re.sub(r'\s*\[[\d,;&\s]+\]\s*', ' ', text)
+            text = re.sub(r'\s*\(#\d+\)', '', text)
+            text = re.sub(r'\*\*\s+\*\*|\*\*\*\*', '', text)
+            text = re.sub(r'\s+([.,:;])', r'\1', re.sub(r'\s{2,}', ' ', text)).strip()
+            facts = [by_id[n] for n in dict.fromkeys(named) if n in by_id and n not in used]
+            if not facts:
+                report.append(f"Dropped, it comes from no change: {text}")
+                continue
+            used.update(f['id'] for f in facts)
+            extra = self.too_much(text, facts)
+            if extra:
+                name = re.match(r'(\*\*[^*]+\*\*:?)\s*', text)
+                keep = name and not self.too_much(name.group(1), facts)
+                report.append(f"Put back to the change's own words, for adding \"{', '.join(extra)}\": {text}")
+                text = (f"{name.group(1).rstrip(':')}: " if keep else '') + self.own_words(facts)
+                put_back += 1
+            if any(f['new'] for f in facts):
+                cat = FEATURES if cat in (FIXES, None) else cat
+            elif cat in (IMPROVEMENTS, None) and all(f['kind'] == FIXES and f['sure'] for f in facts):
+                cat = FIXES
+            elif cat == FIXES and not any(f['kind'] == FIXES or WAS_WRONG.search(f['text']) for f in facts):
+                cat = FEATURES
+            pr = list(dict.fromkeys(f['pr'] for f in facts if f['pr']))
+            text = text.rstrip() + ''.join(f' (#{n})' for n in pr)
+            lines[cat or facts[0]['kind']].append((min(f['id'] for f in facts), text))
+        missing = [f for f in self.items if f['id'] not in used and not f['optional']]
+        needed = sum(not f['optional'] for f in self.items)
+        if len(missing) > max(1, needed // 3):
+            print(f"[WARNING] The answer leaves out {len(missing)} of {needed} changes.")
+            return None
+        for f in missing:
+            report.append(f"Added, the answer left it out: {f['text']}")
+            lines[f['kind']].append((f['id'], self.own_words([f]) + (f" (#{f['pr']})" if f['pr'] else '')))
+        body = '\n\n'.join(f"### {c}\n" + '\n'.join(f'- {t}' for _, t in rows) for c, rows in lines.items() if rows)
+        return body + '\n', report, (put_back + len(missing)) / max(sum(map(len, lines.values())), 1)
+
+    def accept(self, answer):
+        """The checked notes, or None to ask another model: one that strays in more than a third of its
+        lines is only kept as a reserve (`best`)."""
+        checked = self.check_notes(answer)
+        if not checked:
+            return None
+        if not self.best or checked[2] < self.best[2]:
+            self.best = checked
+        return checked[0] if checked[2] <= 1 / 3 else None
+
+    def finish(self, notes):
+        """The notes to publish and how they came about."""
+        if not notes and self.best:
+            notes = self.best[0]
+        self.report = list(self.best[1]) if notes and self.best else []
+        return notes
+
+
 # ------------------------------------------------------------------ Gemini
 
 def pick_models(client):
@@ -1085,36 +1344,75 @@ def summarise_parts(material, gem, models, deadline):
     material.summaries = results
 
 
-def generate_ai_notes(material, api_key, client=None, sleep=time.sleep, clock=time.monotonic):
-    """Release notes from Gemini, or None. `client`, `sleep` and `clock` are for tests."""
-    if not api_key and client is None:
+def start_client(api_key, timeout_ms):
+    """A Gemini client, or None without a key or the SDK."""
+    if not api_key:
         print("[INFO] No GEMINI_API_KEY found. Skipping AI generation.")
         return None
-    if material.empty():
-        print("[INFO] No changes found to summarize. Skipping AI.")
+    try:
+        from google import genai
+        from google.genai import types
+    except ImportError:
+        print("[WARNING] google-genai is not installed. Skipping AI generation.")
         return None
-    if client is None:
-        try:
-            from google import genai
-            from google.genai import types
-        except ImportError:
-            print("[WARNING] google-genai is not installed. Skipping AI generation.")
-            return None
-        try:
-            # v1beta serves every model, including the "-latest" aliases that the stable v1 API lacks.
-            # The SDK makes one attempt per call by default; the retries here decide everything.
-            client = genai.Client(api_key=api_key, http_options=types.HttpOptions(
-                api_version='v1beta', timeout=CALL_TIMEOUT_MS))
-        except Exception as e:
-            print(f"[ERROR] Could not start the Gemini client: {e}")
-            return None
+    try:
+        # v1beta serves every model, including the "-latest" aliases that the stable v1 API lacks.
+        # The SDK makes one attempt per call by default; the retries here decide everything.
+        return genai.Client(api_key=api_key, http_options=types.HttpOptions(
+            api_version='v1beta', timeout=timeout_ms))
+    except Exception as e:
+        print(f"[ERROR] Could not start the Gemini client: {e}")
+        return None
 
-    gem = Gemini(client, sleep, clock)
+
+def models_for(client):
+    """(writers, summarisers), or None when the key was refused."""
     writers, summarisers, list_error = pick_models(client)
     if list_error is not None and judge(list_error, 1)[0] == 'stop':
         print("[ERROR] The API key was refused while listing models. Skipping AI generation.")
         return None
     print(f"[INFO] Models to write the notes: {', '.join(writers)}")
+    return writers, summarisers
+
+
+def generate_fact_notes(facts, api_key, client=None, sleep=time.sleep, clock=time.monotonic):
+    """The commits' own descriptions worded as notes by Gemini and checked, or None."""
+    client = client or start_client(api_key, FACTS_CALL_TIMEOUT_MS)
+    if client is None:
+        return None
+    gem = Gemini(client, sleep, clock)
+    models = models_for(client)
+    if not models:
+        return None
+    quick = [m for m in models[0] if re.search(r'preview|lite', m)]
+    strong = [m for m in models[0] if m not in quick]
+    end = gem.start + FACTS_SECONDS
+    notes = gem.ask(strong, facts.prompt, facts.accept, end - (FACTS_QUICK_SECONDS if quick else 0), 'Notes')
+    if not notes and not gem.stopped:
+        notes = gem.ask(quick, facts.prompt, facts.accept, end, 'Notes')
+    notes = facts.finish(notes)
+    for line in facts.report:
+        print(f"[CHECK] {line}")
+    if not notes:
+        print(f"[ERROR] No Gemini model produced release notes. Tried: {'; '.join(gem.log) or 'nothing'}")
+        return None
+    print(f"[INFO] Gemini took {clock() - gem.start:.0f}s in all.")
+    return notes
+
+
+def generate_ai_notes(material, api_key, client=None, sleep=time.sleep, clock=time.monotonic):
+    """Release notes from Gemini, or None. `client`, `sleep` and `clock` are for tests."""
+    if material.empty():
+        print("[INFO] No changes found to summarize. Skipping AI.")
+        return None
+    client = client or start_client(api_key, CALL_TIMEOUT_MS)
+    if client is None:
+        return None
+    gem = Gemini(client, sleep, clock)
+    models = models_for(client)
+    if not models:
+        return None
+    writers, summarisers = models
     if not material.fits():
         summarise_parts(material, gem, summarisers, gem.start + TOTAL_SECONDS * BATCH_SHARE)
         if gem.stopped:
@@ -1138,29 +1436,55 @@ def fallback_notes(processed):
 
 
 def generate_notes(since=None, release_tag=None, api_key=None, repo=None, client=None, use_ai=True):
+    """(notes, [what the maintainer should know about how they were made])."""
     since = since or last_tag(release_tag)
     print(f"[INFO] Analyzing repository state since: {since if since else 'beginning'}")
     commits = read_commits(since)
     processed, detailed, credits = sort_commits(commits, repo)
-    material = Material(since, detailed, '' if since else readme_features())
-    size = material.code_size()
-    how = 'fits in one prompt' if material.fits() else f'{len(material.batches())} parts to summarise first'
-    print(f"[INFO] {len(commits)} commits, {len(material.files)} changed app files, "
-          f"{size:,} characters of code changes ({how}).")
-
-    ai_body = generate_ai_notes(material, api_key, client) if use_ai else None
-    if ai_body:
-        body = ai_body
+    facts = Facts(commits)
+    if since and facts.enough():
+        print(f"[INFO] {len(commits)} commits describe {len(facts.items)} changes for players: "
+              "Gemini only words them, and each line is checked against them.")
+        for text in facts.left_out:
+            print(f"[INFO] Not for the notes: {text}")
+        body = generate_fact_notes(facts, api_key, client) if use_ai else None
+        about = ["Written from the commits' descriptions."] + facts.report
+        about += [f"Left out as not for players: {t}" for t in facts.left_out]
+        if not body:
+            print("[INFO] Using the commits' own words.")
+            body = facts.plain()
+            about.append("Gemini didn't answer, so these are the commits' own words." if use_ai
+                         else "These are the commits' own words.")
     else:
-        print("[INFO] Falling back to rule-based filtering logic.")
-        body = fallback_notes(processed)
+        material = Material(since, detailed, '' if since else readme_features())
+        how = 'fits in one prompt' if material.fits() else f'{len(material.batches())} parts to summarise first'
+        print(f"[INFO] {len(commits)} commits, {len(material.files)} changed app files, "
+              f"{material.code_size():,} characters of code changes ({how}).")
+        body = generate_ai_notes(material, api_key, client) if use_ai else None
+        about = ["Written from the code, because the commits don't describe the changes: read them before "
+                 "you rely on them."]
+        if not body:
+            print("[INFO] Falling back to rule-based filtering logic.")
+            body = fallback_notes(processed)
+            about = ["Only a list of commit titles, because the commits don't describe the changes"
+                     + (" and Gemini didn't answer." if use_ai else ".")] if body else \
+                    ["No commit since the last release changes anything for players."]
     body = no_dashes(body)
 
     notes = f"## 📦 Release ({release_date()})\n\n"
     notes += (body.rstrip() + "\n") if body.strip() else "No major application changes in this release.\n"
     if credits:
         notes += "\n" + credits_section(credits)
-    return notes
+    return notes, about
+
+
+def show_on_run_page(notes, about):
+    """The notes and how they were made, on the workflow run's own page (GITHUB_STEP_SUMMARY)."""
+    path = os.getenv('GITHUB_STEP_SUMMARY')
+    if not path:
+        return
+    with open(path, 'a', encoding='utf-8') as f:
+        f.write(notes + "\n---\n**How these notes were made**\n" + ''.join(f"- {a}\n" for a in about))
 
 
 def main(argv=None):
@@ -1171,18 +1495,23 @@ def main(argv=None):
     ap.add_argument('--prompt', metavar='FILE', help='also write what would be sent to Gemini to FILE')
     args = ap.parse_args(argv)
     if hasattr(sys.stdout, 'reconfigure'):
-        sys.stdout.reconfigure(encoding='utf-8')
+        # line by line, so the run's log shows which model is being asked while it is asked
+        sys.stdout.reconfigure(encoding='utf-8', line_buffering=True)
 
     repo = github_repo()
     if args.prompt:
         since = args.since or last_tag(os.getenv('RELEASE_TAG'))
-        _, detailed, _ = sort_commits(read_commits(since), repo, lookup=lambda r, s: None)
+        commits = read_commits(since)
+        _, detailed, _ = sort_commits(commits, repo, lookup=lambda r, s: None)
+        facts = Facts(commits)
         with open(args.prompt, 'w', encoding='utf-8') as f:
-            f.write(Material(since, detailed, '' if since else readme_features()).preview())
-    notes = generate_notes(args.since, os.getenv('RELEASE_TAG'), os.getenv('GEMINI_API_KEY'), repo,
+            f.write(facts.prompt() if since and facts.enough() else
+                    Material(since, detailed, '' if since else readme_features()).preview())
+    notes, about = generate_notes(args.since, os.getenv('RELEASE_TAG'), os.getenv('GEMINI_API_KEY'), repo,
                            use_ai=not args.no_ai)
     with open(args.out, 'w', encoding='utf-8') as f:
         f.write(notes)
+    show_on_run_page(notes, about)
     print(f"[INFO] Final release notes written to {args.out}")
 
 

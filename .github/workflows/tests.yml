@@ -1,0 +1,70 @@
+name: Tests
+
+# Every push to main and every pull request: builds and tests the program on Windows, macOS and
+# Linux the way a release does, and checks the formatting, the lints and the notes script. The
+# "Checks" page also shows what the next release's notes would list, without asking Gemini.
+# Commits that only change the docs skip it.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**.md', 'LICENSE']
+  pull_request:
+    paths-ignore: ['docs/**', '**.md', 'LICENSE']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+# A newer push to the same branch replaces the run of the one before it.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+      with:
+        fetch-depth: 0
+
+    # One fixed version, the one the project is written with: every new Rust formats and lints a
+    # little differently, and that shouldn't fail a push. Raise it together with your own.
+    - name: Set up Rust
+      uses: dtolnay/rust-toolchain@1.94.0
+      with:
+        components: rustfmt, clippy
+
+    - name: Reuse built libraries
+      uses: Swatinem/rust-cache@v2
+      with:
+        shared-key: checks
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+
+    - name: Formatting
+      run: cargo fmt --all --check
+
+    - name: Lints
+      run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+    - name: Test the notes script
+      run: python3 -m unittest -b scripts/test_release_notes.py
+
+    - name: What the next release's notes would list
+      run: python3 scripts/generate_release_notes.py --no-ai
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  build:
+    name: ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [windows, macos, linux]
+    uses: ./.github/workflows/build.yml
+    with:
+      system: ${{ matrix.system }}

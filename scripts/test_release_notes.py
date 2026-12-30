@@ -509,6 +509,175 @@ class NoDashes(unittest.TestCase):
         self.assertNotRegex(g.no_dashes(notes), '[\u2014\u2013]')
 
 
+V161 = [
+    ('fix: Correct tech costs, research speed and fleet strength', """- Tech costs now include the difficulty setting
+- Behemoths and other special ships count in fleet power, war checks and threats
+- Pops at 100% happiness and factions at 0% approval no longer show as missing"""),
+    ('fix: Count waystation income, market trades and reserves', """- Nomads see about what each waystation gathers a
+  month, and the war chest counts it
+- Operational Reserves replace separate energy and mineral stocks for nomads
+- Monthly market trades count in your income
+- Arc Furnace output is no longer too high while you occupy enemy systems
+- Tidy the parser (internal)
+- Describe the new fields in the docs"""),
+]
+
+
+def described(*rows, origin=None, pr=None):
+    """Facts from [(subject, body)] commits, as read_commits and sort_commits leave them."""
+    commits = [{'sha': str(n), 'subject': s, 'body': b, 'files': ['crates/app/src/a.rs'], 'origin': origin}
+               for n, (s, b) in enumerate(rows)]
+    g.sort_commits(commits, 'o/r', lookup=lambda r, sha: pr and (pr, None))
+    real, g.code_of = g.code_of, lambda sha: [('crates/app/src/a.rs', '+code\n')]
+    try:
+        return g.Facts(commits)
+    finally:
+        g.code_of = real
+
+
+GOOD = """### 🚀 Features
+- [4] **Waystations**: Nomads see about what each waystation gathers a month, and the war chest counts it.
+- [5] **Operational Reserves**: These replace separate energy and mineral stocks for nomads.
+### 🐞 Bug Fixes
+- [1] **Tech costs**: They now include the difficulty setting.
+- [2] **Fleet power**: Behemoths and other special ships count in fleet power, war checks and threats.
+- [3] **Happiness and approval**: Pops at 100% happiness and factions at 0% approval no longer show as missing.
+- [6] **Market trades**: Monthly market trades count in your income.
+- [7] **Arc Furnaces**: Their output is no longer too high while you occupy enemy systems.
+"""
+
+
+class FactNotes(unittest.TestCase):
+    """Notes from the commits' own descriptions: what counts as a fact, and what the check does to an
+    answer. The bad lines are the ones a weak model really wrote for v1.6.1."""
+
+    def test_bullets(self):
+        self.assertEqual(g.bullets('Intro.\n- One\n  goes on\n* Two\n\nOutro\n- [x] I ran the tests\n  twice\n- Three'),
+                         ['One goes on', 'Two', 'Three'])
+        self.assertEqual(g.bullets('Just a sentence.'), [])
+
+    def test_facts_leave_out_what_players_never_see(self):
+        f = described(*V161)
+        self.assertEqual([x['id'] for x in f.items], [1, 2, 3, 4, 5, 6, 7])
+        self.assertEqual(f.items[3]['text'], 'Nomads see about what each waystation gathers a month, and the war chest counts it')
+        self.assertEqual(f.left_out, ['Tidy the parser (internal)', 'Describe the new fields in the docs'])
+        self.assertTrue(f.enough())
+        self.assertNotIn('+code', f.prompt())
+
+    def test_a_good_answer_stays_as_it_is(self):
+        f = described(*V161)
+        notes, report, strayed = f.check_notes(GOOD)
+        self.assertEqual((report, strayed), ([], 0))
+        self.assertEqual(notes.count('\n- '), 7)
+        self.assertNotIn('[', notes)
+        self.assertIn('- **Tech costs**: They now include the difficulty setting.', notes)
+
+    def test_claims_of_its_own_go_back_to_the_facts(self):
+        answer = (GOOD.replace('These replace separate energy and mineral stocks for nomads.',
+                               'Energy and minerals are now grouped into a single Operational Reserves panel.')
+                  .replace('Monthly market trades count in your income.',
+                           'Monthly market trades count in your income, ensuring it matches the game.')
+                  .replace('no longer show as missing', 'were sometimes missing from the dashboard')
+                  .replace('Their output is', 'Up to 40% of their output is'))
+        notes, report, _ = described(*V161).check_notes(answer)
+        self.assertEqual(len(report), 4, report)
+        self.assertIn('**Operational Reserves**: Operational Reserves replace separate energy and mineral stocks', notes)
+        self.assertIn('**Market trades**: Monthly market trades count in your income.', notes)
+        self.assertIn('no longer show as missing.', notes)
+        for word in ('panel', 'ensuring', 'sometimes', '40'):
+            self.assertNotIn(word, notes)
+
+    def test_a_left_out_fact_is_added_and_an_invented_line_goes(self):
+        answer = GOOD.replace('- [6] **Market trades**: Monthly market trades count in your income.\n',
+                              '- **Performance**: Everything is faster.\n- [99] **Speed**: Faster.\n')
+        notes, report, _ = described(*V161).check_notes(answer)
+        self.assertIn('- Monthly market trades count in your income.', notes)
+        self.assertNotIn('aster', notes)
+        self.assertEqual(len(report), 3)
+
+    def test_an_answer_missing_many_facts_is_no_use(self):
+        self.assertIsNone(described(*V161).check_notes('### 🚀 Features\n- [1, 2] **Things**: Tech costs.\n'))
+        self.assertIsNone(described(*V161).check_notes('Sorry, I cannot help.'))
+
+    def test_a_fix_is_no_improvement(self):
+        moved = GOOD.replace('- [7] **Arc Furnaces**: Their output is no longer too high while you occupy enemy systems.\n', '') \
+            + '### 🛠️ Improvements\n- [7] **Arc Furnaces**: Their output is no longer too high while you occupy enemy systems.\n'
+        notes, _, _ = described(*V161).check_notes(moved)
+        self.assertNotIn(g.IMPROVEMENTS, notes)
+        self.assertIn('**Arc Furnaces**', notes[notes.index(g.FIXES):])
+
+    def test_what_no_release_had_is_no_bug_fix(self):
+        f = described(('feat: Add a map', '- Show a map'), ('fix: Draw it right', '- Fix the map being upside down'),
+                      origin=({}, {'crates/app/src/a.rs': 9}))
+        self.assertTrue(f.items[1]['optional'])
+        notes, _, _ = f.check_notes('### 🚀 Features\n- [1] **Map**: Show a map.\n### 🐞 Bug Fixes\n- [2] **Map**: Fix the map being upside down.\n')
+        self.assertNotIn(g.FIXES, notes)
+        notes, report, _ = f.check_notes('### 🚀 Features\n- [1] **Map**: Show a map.\n')
+        self.assertEqual(report, [], 'and it may be left out')
+        self.assertNotIn('upside', f.plain())
+
+    def test_something_new_instead_of_something_else_is_no_fix(self):
+        f = described(('feat: Show names added by mods', '- Show the names mods add, instead of raw keys\n- Fix a wrong icon'))
+        self.assertEqual([x['kind'] for x in f.items], [g.FEATURES, g.FIXES])
+
+    def test_a_new_thing_is_no_bug_fix(self):
+        f = described(('feat: Support nomads', '- Say when a nomad needs an agreement to dig\n- Add the missing pictures'))
+        notes, _, _ = f.check_notes('### 🐞 Bug Fixes\n- [1] **Digs**: Say when a nomad needs an agreement to dig.\n'
+                                    '- [2] **Pictures**: Add the missing pictures.\n')
+        self.assertLess(notes.index('**Digs**'), notes.index(g.FIXES))
+        self.assertGreater(notes.index('**Pictures**'), notes.index(g.FIXES))
+
+    def test_pull_request_numbers_come_from_the_commits(self):
+        f = described(('feat: Show names added by mods', '- Show the names mods add'), pr=8)
+        notes, _, _ = f.check_notes('### 🚀 Features\n- [1] **Mod names**: Show the names mods add (#3).\n')
+        self.assertIn('Show the names mods add. (#8)', notes)
+        self.assertNotIn('#3', notes)
+
+    def test_a_title_only_commit_brings_its_code(self):
+        f = described(('feat: Give Linux its own download', ''), ('fix: Correct x', '- Fix the wrong total'))
+        self.assertIn('1. Give Linux its own download (title only: read its code below)', f.prompt())
+        self.assertIn('CODE OF CHANGE 1:\n+code', f.prompt())
+        notes, report, _ = f.check_notes('### 🚀 Features\n- [1] **Linux**: There is a download that updates automatically.\n'
+                                         '### 🐞 Bug Fixes\n- [2] **Totals**: Fix the wrong total.\n')
+        self.assertEqual(report, [], "its code says more than its title, so its line isn't checked for claims")
+
+    def test_without_descriptions_the_code_is_read_as_before(self):
+        self.assertFalse(described(('feat: Add a map', ''), ('fix: Correct x', 'Only a sentence.')).enough())
+
+    def test_too_much_undescribed_code_is_read_as_before(self):
+        f = described(('feat: Add a map', ''), ('fix: Correct x', '- Fix the wrong total'))
+        f.code = {1: [('a.rs', 'x' * (g.TITLE_ONLY_BUDGET + 1))]}
+        self.assertFalse(f.enough())
+
+    def test_a_straying_answer_asks_the_next_model_and_is_kept_in_reserve(self):
+        wild = GOOD.replace('.\n', ', ensuring it always matches exactly.\n')
+        client = FakeClient(MODELS, {MODELS[0]: [Answer(wild)], MODELS[1]: [Answer(GOOD)]})
+        f = described(*V161)
+        notes = g.generate_fact_notes(f, 'key', client, sleep=lambda s: None, clock=lambda: 0)
+        self.assertEqual((notes.count('\n- '), f.report, client.models.calls), (7, [], MODELS[:2]))
+        f = described(*V161)
+        notes = g.generate_fact_notes(f, 'key', FakeClient(MODELS, {m: [Answer(wild)] for m in MODELS}), sleep=lambda s: None, clock=lambda: 0)
+        self.assertNotIn('ensuring', notes)
+        self.assertEqual(len(f.report), 7)
+
+    def test_the_small_models_get_their_turn_when_the_strong_ones_hang(self):
+        clock, names = Clock(), ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash',
+                                 'gemini-flash-latest', 'gemini-3-flash-preview']
+        slow = plain_error(504, 'DEADLINE_EXCEEDED')
+        client = FakeClient(names, {n: [slow] for n in names[:-1]} | {names[-1]: [Answer(GOOD)]})
+        client.models.clock, client.models.cost = clock, {n: 60 for n in names[:-1]}
+        f = described(*V161)
+        notes = g.generate_fact_notes(f, 'key', client, sleep=clock.sleep, clock=clock)
+        self.assertEqual((notes.count('\n- '), f.report), (7, []))
+        self.assertEqual(client.models.calls[-1], names[-1])
+        self.assertLessEqual(clock.now, g.FACTS_SECONDS)
+
+    def test_plain_notes_need_no_gemini(self):
+        plain = described(*V161).plain()
+        self.assertEqual(plain.count('\n- '), 7)
+        self.assertIn('- Operational Reserves replace separate energy and mineral stocks for nomads', plain)
+
+
 class Credits(unittest.TestCase):
     def test_outside_pull_requests_are_credited_even_when_left_out(self):
         commits = [

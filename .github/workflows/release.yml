@@ -1,7 +1,8 @@
 name: Build and Release
 
 # Push a version tag to build the Windows exe and the macOS and Linux downloads, run
-# the tests and publish a GitHub release with generated release notes.
+# the tests and publish a GitHub release with generated release notes. The three builds
+# (build.yml, the same one every push to main goes through) and the notes run side by side.
 #
 # Short tags are completed to three numbers, and the release uses the full tag:
 # v1 is released as v1.0.0 and v1.1 as v1.1.0 (the short tag is then replaced
@@ -17,10 +18,14 @@ on:
 concurrency:
   group: release-${{ github.sha }}
 
+permissions:
+  contents: read
+
 jobs:
   version:
     name: Work out the version
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     outputs:
@@ -96,46 +101,49 @@ jobs:
         "skip=$($skip.ToString().ToLower())" >> $env:GITHUB_OUTPUT
         exit 0
 
-  build:
-    name: Build and release
+  windows:
+    name: Windows
     needs: version
     if: needs.version.outputs.skip != 'true'
-    runs-on: windows-latest
+    uses: ./.github/workflows/build.yml
+    with:
+      system: windows
+      version: ${{ needs.version.outputs.version }}
+
+  macos:
+    name: macOS
+    needs: version
+    if: needs.version.outputs.skip != 'true'
+    uses: ./.github/workflows/build.yml
+    with:
+      system: macos
+      version: ${{ needs.version.outputs.version }}
+
+  linux:
+    name: Linux
+    needs: version
+    if: needs.version.outputs.skip != 'true'
+    uses: ./.github/workflows/build.yml
+    with:
+      system: linux
+      version: ${{ needs.version.outputs.version }}
+
+  # Written while the builds run, so Gemini having a slow day doesn't hold up the release.
+  notes:
+    name: Write the release notes
+    needs: version
+    if: needs.version.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
-      contents: write
-      actions: read
-      pull-requests: read   # the release notes credit contributors' pull requests
-    env:
-      # Marks the exe as a release build, so it can update itself. Builds from source never do.
-      STELLARIS_OVERSEER_RELEASE: "1"
+      contents: read
+      pull-requests: read   # the notes credit contributors' pull requests
 
     steps:
     - name: Checkout code
       uses: actions/checkout@v7
       with:
         fetch-depth: 0
-
-    - name: Set up Rust
-      uses: dtolnay/rust-toolchain@stable
-
-    # The exe reports the release's version. Only this build is changed, not the repository.
-    - name: Set the version
-      shell: pwsh
-      env:
-        VERSION: ${{ needs.version.outputs.version }}
-      run: |
-        $version = $env:VERSION
-        $toml = (Get-Content Cargo.toml -Raw) -replace '(?m)^version = "[^"]*"', "version = `"$version`""
-        if ($toml -notmatch "(?m)^version = `"$([regex]::Escape($version))`"") { throw "Could not set the version in Cargo.toml" }
-        Set-Content Cargo.toml $toml -NoNewline
-        cargo update --workspace
-        Write-Host "Version $version"
-
-    - name: Build
-      run: cargo build --release --locked
-
-    - name: Test
-      run: cargo test --release --locked
 
     - name: Set up Python
       uses: actions/setup-python@v7
@@ -145,23 +153,67 @@ jobs:
     - name: Install dependencies
       run: python -m pip install --upgrade "google-genai>=3.9,<4"
 
-    - name: Generate Custom Release Notes
+    - name: Write them
       run: python scripts/generate_release_notes.py
       env:
         RELEASE_TAG: ${{ needs.version.outputs.tag }}
         GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        PYTHONIOENCODING: utf-8
+
+    - name: Keep them for the release
+      uses: actions/upload-artifact@v7
+      with:
+        name: release-notes
+        path: RELEASE_NOTES.md
+        if-no-files-found: error
+
+  # Waits for the Windows build and the notes only: a macOS or Linux problem never holds up
+  # the Windows release, and neither does a problem with the notes.
+  publish:
+    name: Publish the release
+    needs: [version, windows, notes]
+    if: ${{ !cancelled() && needs.windows.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: read
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+      with:
+        fetch-depth: 0
+
+    - name: Get the exe
+      uses: actions/download-artifact@v8
+      with:
+        name: stellaris-overseer-windows
+        path: download
+
+    - name: Get the notes
+      if: needs.notes.result == 'success'
+      uses: actions/download-artifact@v8
+      with:
+        name: release-notes
+
+    # The notes job itself failed: the commits' own words, without Gemini.
+    - name: Write plain notes instead
+      if: needs.notes.result != 'success'
+      run: python3 scripts/generate_release_notes.py --no-ai
+      env:
+        RELEASE_TAG: ${{ needs.version.outputs.tag }}
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
     - name: Release
-      id: release
       uses: softprops/action-gh-release@v3
       with:
         tag_name: ${{ needs.version.outputs.tag }}
         name: ${{ needs.version.outputs.name }}
-        files: target/release/stellaris-overseer.exe
+        files: download/stellaris-overseer.exe
         body_path: RELEASE_NOTES.md
         prerelease: ${{ contains(needs.version.outputs.name, '-') }}
+        fail_on_unmatched_files: true
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -171,80 +223,33 @@ jobs:
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-    # Nothing was released, so take back the full tag this run made; pushing the tag again then starts over.
-    - name: Remove the unreleased tag
-      if: failure() && needs.version.outputs.created == 'true' && steps.release.outcome != 'success'
-      run: gh api -X DELETE "repos/${{ github.repository }}/git/refs/tags/${{ needs.version.outputs.tag }}"
-      env:
-        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  # The macOS download: one file that runs on both Apple Silicon and Intel Macs.
-  # It is built and tested next to the Windows exe and added to the release by the
-  # next job, so a macOS problem never holds up the Windows release.
-  build-macos:
-    name: Build for macOS
-    needs: version
-    if: needs.version.outputs.skip != 'true'
-    runs-on: macos-latest
-    permissions:
-      contents: read
-    env:
-      # Same as the exe: the version shows, new releases are announced and copies
-      # install them from this zip.
-      STELLARIS_OVERSEER_RELEASE: "1"
-
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v7
-
-    - name: Set up Rust
-      uses: dtolnay/rust-toolchain@stable
-      with:
-        targets: aarch64-apple-darwin, x86_64-apple-darwin
-
-    - name: Set the version
-      env:
-        VERSION: ${{ needs.version.outputs.version }}
-      run: |
-        sed -E -i '' "s/^version = \"[^\"]*\"/version = \"$VERSION\"/" Cargo.toml
-        grep -qx "version = \"$VERSION\"" Cargo.toml || { echo "::error::Could not set the version in Cargo.toml"; exit 1; }
-        cargo update --workspace
-        echo "Version $VERSION"
-
-    - name: Build
-      run: |
-        cargo build --release --locked --target aarch64-apple-darwin
-        cargo build --release --locked --target x86_64-apple-darwin
-
-    # The runner is an Apple Silicon Mac, so the tests run on the arm64 build.
-    - name: Test
-      run: cargo test --release --locked --target aarch64-apple-darwin
-
-    # Updates take the file named stellaris-overseer out of this zip: keep the name.
-    - name: Make the universal binary
-      run: |
-        mkdir dist
-        lipo -create -output dist/stellaris-overseer \
-          target/aarch64-apple-darwin/release/stellaris-overseer \
-          target/x86_64-apple-darwin/release/stellaris-overseer
-        lipo -info dist/stellaris-overseer
-        dist/stellaris-overseer --version
-        cd dist && zip -X ../stellaris-overseer-macos.zip stellaris-overseer
-
-    - name: Keep the zip for the release
-      uses: actions/upload-artifact@v7
-      with:
-        name: stellaris-overseer-macos
-        path: stellaris-overseer-macos.zip
-        if-no-files-found: error
-
-  release-macos:
-    name: Add the macOS download
-    needs: [version, build, build-macos]
+  # Nothing was released, so take back the full tag this run made; pushing the tag again then starts over.
+  take-back:
+    name: Remove the unreleased tag
+    needs: [version, windows, publish]
+    if: ${{ always() && needs.version.outputs.created == 'true' && needs.publish.result != 'success' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: write
+    steps:
+    - name: Remove it, unless the release is out after all
+      run: |
+        if gh release view "$TAG" --repo "$REPO" --json tagName > /dev/null 2>&1; then echo "$TAG is released: the tag stays"; exit 0; fi
+        gh api -X DELETE "repos/$REPO/git/refs/tags/$TAG"
+      env:
+        TAG: ${{ needs.version.outputs.tag }}
+        REPO: ${{ github.repository }}
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  add-macos:
+    name: Add the macOS download
+    needs: [version, publish, macos]
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.macos.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
     - name: Get the zip
       uses: actions/download-artifact@v8
@@ -256,77 +261,14 @@ jobs:
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  # The Linux download, for 64-bit PCs. It's built inside an older Ubuntu on purpose:
-  # a program needs at least the glibc it was built with (2.35 here), so this one runs
-  # on Ubuntu 22.04, Mint 21, Debian 12, Fedora 36 and anything newer. Like the macOS
-  # one, it is added by its own job and never holds up the Windows release.
-  build-linux:
-    name: Build for Linux
-    needs: version
-    if: needs.version.outputs.skip != 'true'
-    runs-on: ubuntu-latest
-    container: ubuntu:22.04
-    permissions:
-      contents: read
-    defaults:
-      run:
-        shell: bash
-    env:
-      # Same as the exe: the version shows, new releases are announced and copies
-      # install them from this zip.
-      STELLARIS_OVERSEER_RELEASE: "1"
-
-    steps:
-    - name: Install the build tools
-      run: |
-        apt-get update
-        apt-get install -y --no-install-recommends build-essential ca-certificates curl git zip
-
-    - name: Checkout code
-      uses: actions/checkout@v7
-
-    - name: Set up Rust
-      uses: dtolnay/rust-toolchain@stable
-
-    - name: Set the version
-      env:
-        VERSION: ${{ needs.version.outputs.version }}
-      run: |
-        sed -E -i "s/^version = \"[^\"]*\"/version = \"$VERSION\"/" Cargo.toml
-        grep -qx "version = \"$VERSION\"" Cargo.toml || { echo "::error::Could not set the version in Cargo.toml"; exit 1; }
-        cargo update --workspace
-        echo "Version $VERSION"
-
-    - name: Build
-      run: cargo build --release --locked
-
-    - name: Test
-      run: cargo test --release --locked
-
-    # Updates take the file named stellaris-overseer out of this zip: keep the name.
-    - name: Make the zip
-      run: |
-        mkdir dist
-        cp target/release/stellaris-overseer dist/
-        dist/stellaris-overseer --version
-        echo "Needs $(objdump -T dist/stellaris-overseer | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1) and:"
-        ldd dist/stellaris-overseer
-        cd dist && zip -X ../stellaris-overseer-linux.zip stellaris-overseer
-
-    - name: Keep the zip for the release
-      uses: actions/upload-artifact@v7
-      with:
-        name: stellaris-overseer-linux
-        path: stellaris-overseer-linux.zip
-        if-no-files-found: error
-
-  release-linux:
+  add-linux:
     name: Add the Linux download
-    needs: [version, build, build-linux]
+    needs: [version, publish, linux]
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.linux.result == 'success' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
-
     steps:
     - name: Get the zip
       uses: actions/download-artifact@v8
@@ -336,4 +278,33 @@ jobs:
     - name: Add it to the release
       run: gh release upload "${{ needs.version.outputs.tag }}" stellaris-overseer-linux.zip --clobber --repo "${{ github.repository }}"
       env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # What a player does: downloads each file from the release page and starts it.
+  try-downloads:
+    name: Try the ${{ matrix.system }} download
+    needs: [version, publish, add-macos, add-linux]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - { system: Windows, runner: windows-latest, file: stellaris-overseer.exe }
+        - { system: macOS, runner: macos-latest, file: stellaris-overseer-macos.zip }
+        - { system: Linux, runner: ubuntu-latest, file: stellaris-overseer-linux.zip }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+    - name: Download it and start it
+      shell: bash
+      run: |
+        gh release download "$TAG" --repo "$REPO" --pattern "$FILE"
+        case "$FILE" in *.zip) unzip -q "$FILE" ;; esac
+        said="$(./stellaris-overseer --version)"; echo "$said"
+        [ "$said" = "stellaris-overseer $VERSION" ] || { echo "::error::The $FILE on the release says '$said', not $VERSION"; exit 1; }
+      env:
+        TAG: ${{ needs.version.outputs.tag }}
+        VERSION: ${{ needs.version.outputs.version }}
+        REPO: ${{ github.repository }}
+        FILE: ${{ matrix.file }}
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

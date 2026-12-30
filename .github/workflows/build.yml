@@ -1,0 +1,118 @@
+name: Build one system
+
+# Builds, tests and packs the program for one system. Both the tests on every push and the
+# releases use it, so a release only does what the last push has already done.
+on:
+  workflow_call:
+    inputs:
+      system:
+        description: 'windows, macos or linux'
+        required: true
+        type: string
+      version:
+        description: 'The version a release gets, such as 1.6.1. Empty for a test build.'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ${{ fromJSON('{"windows":"windows-latest","macos":"macos-latest","linux":"ubuntu-latest"}')[inputs.system] }}
+    # Linux is built inside an older Ubuntu on purpose: a program needs at least the glibc it was
+    # built with (2.35 here), so this one runs on Ubuntu 22.04, Mint 21, Debian 12, Fedora 36 and
+    # anything newer.
+    container: ${{ inputs.system == 'linux' && 'ubuntu:22.04' || null }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ inputs.version }}
+
+    steps:
+    - name: Install the build tools
+      if: inputs.system == 'linux'
+      run: |
+        apt-get update
+        apt-get install -y --no-install-recommends build-essential ca-certificates curl git zip
+
+    - name: Checkout code
+      uses: actions/checkout@v7
+
+    - name: Set up Rust
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: ${{ inputs.system == 'macos' && 'aarch64-apple-darwin, x86_64-apple-darwin' || '' }}
+
+    # The libraries it uses, as built by the last push to main. Only main saves them.
+    - name: Reuse built libraries
+      uses: Swatinem/rust-cache@v2
+      with:
+        shared-key: release-${{ inputs.system }}
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+
+    # The program reports the release's version, and STELLARIS_OVERSEER_RELEASE marks it as a
+    # release, so it can update itself. A test build must not have that variable at all, not even
+    # empty. Only this build is changed, not the repository.
+    - name: Make it a release build
+      if: inputs.version != ''
+      run: |
+        sed -E -i.bak "s/^version = \"[^\"]*\"/version = \"$VERSION\"/" Cargo.toml && rm Cargo.toml.bak
+        grep -q "^version = \"$VERSION\"" Cargo.toml || { echo "::error::Could not set the version in Cargo.toml"; exit 1; }
+        cargo update --workspace
+        echo "STELLARIS_OVERSEER_RELEASE=1" >> "$GITHUB_ENV"
+
+    - name: Build
+      if: inputs.system != 'macos'
+      run: cargo build --release --locked
+
+    - name: Test
+      if: inputs.system != 'macos'
+      run: cargo test --release --locked
+
+    # One file for both kinds of Mac. The runner is an Apple Silicon one, so the tests run on that half.
+    - name: Build for both kinds of Mac
+      if: inputs.system == 'macos'
+      run: cargo build --release --locked --target aarch64-apple-darwin --target x86_64-apple-darwin
+
+    - name: Test on Apple Silicon
+      if: inputs.system == 'macos'
+      run: cargo test --release --locked --target aarch64-apple-darwin
+
+    # Updates take the file named stellaris-overseer out of the zips: keep the name.
+    - name: Pack it
+      run: |
+        mkdir dist
+        case "${{ inputs.system }}" in
+          windows)
+            cp target/release/stellaris-overseer.exe dist/ ;;
+          macos)
+            lipo -create -output dist/stellaris-overseer \
+              target/aarch64-apple-darwin/release/stellaris-overseer \
+              target/x86_64-apple-darwin/release/stellaris-overseer
+            lipo -info dist/stellaris-overseer
+            (cd dist && zip -X stellaris-overseer-macos.zip stellaris-overseer) ;;
+          linux)
+            cp target/release/stellaris-overseer dist/
+            echo "Needs $(objdump -T dist/stellaris-overseer | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1) and:"
+            ldd dist/stellaris-overseer
+            (cd dist && zip -X stellaris-overseer-linux.zip stellaris-overseer) ;;
+        esac
+
+    - name: Start it
+      run: |
+        said="$(dist/stellaris-overseer --version)"; echo "$said"
+        [ -z "$VERSION" ] || [ "$said" = "stellaris-overseer $VERSION" ] || { echo "::error::It says '$said', not $VERSION"; exit 1; }
+
+    - name: Keep the download
+      uses: actions/upload-artifact@v7
+      with:
+        name: stellaris-overseer-${{ inputs.system }}
+        path: |
+          dist/stellaris-overseer.exe
+          dist/*.zip
+        if-no-files-found: error
