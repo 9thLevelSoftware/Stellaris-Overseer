@@ -116,3 +116,5 @@ jobs:
           dist/stellaris-overseer.exe
           dist/*.zip
         if-no-files-found: error
+        # A test's builds are only there to try out for a few days; a release's stay as long as GitHub allows.
+        retention-days: ${{ inputs.version && 90 || 3 }}
