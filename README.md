@@ -96,7 +96,7 @@ More: [building from source, updates and troubleshooting](docs/install.md).
 
 - **Your saves are never touched.** Each save is copied to a temp folder and read from there; a save still being written is retried.
 - It never writes to the game folder or the save folders, never reads game memory, never sends input to the game, and never reads event or story files.
-- **No account, no AI built in, and only one connection.** The web UI listens on `127.0.0.1` only. The downloaded program asks GitHub for the list of releases every 6 hours and downloads a new version when you update. Nothing about you or your saves is sent. Turn checking off with **OFF** under Updates in wire control (`O`) or `[updates] check = false` in the config. Builds from source never check by themselves. It starts with your computer only if you switch that on. Nothing else leaves your PC unless you paste it somewhere.
+- **No account, no AI built in, and only one connection.** The web UI listens on `127.0.0.1` only. The downloaded program asks GitHub for the list of releases every 6 hours and downloads a new version when you update. Nothing about you or your saves is sent. Turn checking off with **OFF** in the edition window (`E`) or `[updates] check = false` in the config. Builds from source never check by themselves. It starts with your computer only if you switch that on. Nothing else leaves your PC unless you paste it somewhere.
 - **No made-up numbers.** Values come from the save or from your installed game files. Anything missing shows as "not found in save". Field-by-field notes are in [docs/save-format.md](docs/save-format.md).
 
 ## Documentation

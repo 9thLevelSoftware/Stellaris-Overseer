@@ -4,7 +4,7 @@ The dashboard follows your newest save and autosave and refreshes within seconds
 
 ## Getting around
 
-- **Keys:** `1`–`9` and `0` switch views, `O` opens wire control, `/` finds, `Esc` closes, `?` shows every shortcut.
+- **Keys:** `1`–`9` and `0` switch views, `O` opens wire control, `E` shows your version and what's new, `/` finds, `Esc` closes, `?` shows every shortcut.
 - **Find** (`/`) looks for what the page is about: a colony on Planets, an empire on Empires, a tech on the Tech tree, and a system, colony or empire on the map. On the other pages there's nothing to search: the hint beside the menu fades, and pressing the key tells you where Find works.
 - Click anything for its details: a colony, a megastructure, an empire, a tech.
 - **Wire control** (the table at the top right, or `O`) pins an older save or goes back to following the newest, switches whose empire you see, and changes how durations and other empires are shown. It also switches the paper to Blackout, the dark one. Your display choices are remembered in the browser.
@@ -220,9 +220,9 @@ The switches start from [`export.toml`](configuration.md#the-status-brief), and 
 
 ![Updates](screenshots/updates.png)
 
-When a new version is out, a **Late edition** stamp appears in the masthead. Click it to see what's new and install it in one click. Your version and the Ask, Auto and Off settings are at the bottom of wire control (`O`). See [Updates](install.md#updates).
+When a new version is out, a **Late edition** stamp appears in the masthead. Click it to open the edition window, which shows what's new and installs it in one click. The window is always there with `E`, or with **Edition** at the bottom of wire control. See [Updates](install.md#updates) for its Ask, Auto and Off settings.
 
-Under Display, **Start with my computer** lets the app run without a window and read each new save while you play, so the History page has no gaps. See [Running in the background](install.md#running-in-the-background).
+In wire control (`O`), under Display, **Start with my computer** lets the app run without a window and read each new save while you play, so the History page has no gaps. See [Running in the background](install.md#running-in-the-background).
 
 ## Playing as nomads
 

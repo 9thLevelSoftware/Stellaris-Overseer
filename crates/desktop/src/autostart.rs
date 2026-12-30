@@ -151,6 +151,15 @@ fn desktop_entry(title: &str, exe: &str, args: &[String]) -> String {
     )
 }
 
+/// A character in the program's path that keeps it from starting at login. GNOME and KDE
+/// turn the entry into a systemd service, and systemd (tried with 259) takes no program with
+/// one of these in its path, however it is quoted. Spaces, brackets and accents are fine.
+#[cfg(any(all(unix, not(target_os = "macos")), test))]
+fn unstartable(exe: &str) -> Option<char> {
+    exe.chars()
+        .find(|c| matches!(c, '\'' | '"' | '`' | '$' | '\\' | '%'))
+}
+
 /// The program in an autostart file written by [`desktop_entry`].
 #[cfg(any(all(unix, not(target_os = "macos")), test))]
 fn first_of_desktop_entry(s: &str) -> Option<PathBuf> {
@@ -336,6 +345,12 @@ mod system {
 
     pub fn enable(exe: &str, args: &[String]) -> Result<()> {
         let file = file().context("no home folder")?;
+        #[cfg(not(target_os = "macos"))]
+        if let Some(c) = unstartable(exe) {
+            anyhow::bail!(
+                "Linux can't start a program at login from a folder with {c} in its name. Move it to another folder"
+            );
+        }
         #[cfg(target_os = "macos")]
         let text = plist(&label(), exe, args);
         #[cfg(not(target_os = "macos"))]
@@ -408,6 +423,9 @@ mod tests {
         let d = desktop_entry("X", "/a b/$c", &["background".into()]);
         assert!(d.contains("Exec=\"/a b/\\\\$c\" \"background\"\n"), "{d}");
         assert!(switched_off("[Desktop Entry]\nHidden=true\n"));
+        assert_eq!(unstartable("/home/a/My Games & more/(new) ü/x"), None);
+        assert_eq!(unstartable("/home/a/Tom's Games/x"), Some('\''));
+        assert_eq!(unstartable("/home/a/100%/x"), Some('%'));
         assert!(switched_off("X-GNOME-Autostart-enabled = false"));
     }
 }

@@ -344,7 +344,7 @@ impl Updates {
             };
             if !manual && i.auto_failed.as_deref() == Some(newest.version.as_str()) {
                 return Err(format!(
-                    "Installing {} failed before. Click the stamp at the top to try again.",
+                    "Installing {} failed before; install it from the edition window.",
                     newest.version
                 ));
             }

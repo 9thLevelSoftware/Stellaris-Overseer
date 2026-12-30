@@ -451,6 +451,7 @@
           <dt><kbd>1</kbd>–<kbd>${keyOf(VIEWS.length - 1)}</kbd></dt><dd>switch view: ${VIEWS.map(v => v[1].toLowerCase()).join(' · ')}</dd>
           <dt><kbd>O</kbd></dt><dd>wire control: which save, whose empire, how things are shown, Day or Blackout paper</dd>
           <dt><kbd>G</kbd></dt><dd>game setup: the galaxy settings of this save</dd>
+          <dt><kbd>E</kbd></dt><dd>edition: this program's version, what's new and how it updates</dd>
           <dt><kbd>/</kbd></dt><dd>find: colonies on Planets, empires on Empires, techs on the Tech tree, systems and empires on the Map</dd>
           <dt><kbd>ESC</kbd></dt><dd>close the top window · clear the tech selection</dd>
           <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>previous / next planet in a planet record</dd>
@@ -570,6 +571,7 @@
     if (inField) return;
     if (/^[0-9]$/.test(e.key) && VIEWS[(+e.key + 9) % 10]) { e.preventDefault(); closeOverlay(true); go(VIEWS[(+e.key + 9) % 10][0]); return; }
     if (e.key === 'g' || e.key === 'G') { e.preventDefault(); openOverlay('galaxy'); return; }
+    if ((e.key === 'e' || e.key === 'E') && MF.ed) { e.preventDefault(); if (MF.ctl && MF.ctl.isOpen()) MF.ctl.esc(); openOverlay('ed'); return; }
     if ((e.key === 'o' || e.key === 'O') && MF.ctl) { e.preventDefault(); closeOverlay(true); MF.ctl.toggle(); return; }
     if (S.planet != null && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); MF.views.planetStep(e.key === 'ArrowRight' ? 1 : -1); return; }
     if (e.key === '?') { e.preventDefault(); openOverlay('help'); return; }

@@ -31,8 +31,10 @@ enum Turn {
 }
 
 /// Finds out whose turn it is. An older version steps aside for a newer one, which is
-/// what someone who just downloaded that expects.
-fn turn(dir: &Path, version: &str) -> (Turn, bool) {
+/// what someone who just downloaded that expects. With `login`, so does a copy without an
+/// icon: on Linux one can outlive the session it was started in, and in the next session
+/// nobody would see it.
+fn turn(dir: &Path, version: &str, login: bool) -> (Turn, bool) {
     let start = Instant::now();
     let mut replacing = false;
     loop {
@@ -42,7 +44,8 @@ fn turn(dir: &Path, version: &str) -> (Turn, bool) {
             Claim::Taken => {}
         }
         if let Some(o) = instance::other(dir) {
-            if !stellaris_update::is_newer(version, &o.version) {
+            let stranded = login && o.quiet && !o.icon;
+            if !stranded && !stellaris_update::is_newer(version, &o.version) {
                 return (Turn::Theirs(o), replacing);
             }
             if !replacing {
@@ -78,7 +81,7 @@ pub fn ui(cli: &Cli, port: Option<u16>, no_open: bool) -> Result<()> {
         return serve(cfg, o);
     };
     cfg.require_game_path()?;
-    let (turn, replaced) = turn(&dir, stellaris_update::VERSION);
+    let (turn, replaced) = turn(&dir, stellaris_update::VERSION, false);
     let instance = match turn {
         Turn::Mine(i) => i,
         Turn::Theirs(o) => return show(&o, open),
@@ -130,7 +133,7 @@ pub fn quiet(cli: &Cli) -> Result<()> {
     let cfg = when_the_game_is_there(cli)?;
     let mut instance = None;
     if let Some(dir) = stellaris_desktop::data_dir() {
-        let (turn, replaced) = turn(&dir, stellaris_update::VERSION);
+        let (turn, replaced) = turn(&dir, stellaris_update::VERSION, true);
         match turn {
             Turn::Mine(i) => instance = i,
             Turn::Theirs(_) => return Ok(()),

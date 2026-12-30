@@ -26,7 +26,7 @@
     if (st.here && !st.on) return 'It won’t start with your computer again, but keeps running for now.';
     if (!st.records) return st.on ? 'It stays ready without a window, even with this page closed.' : 'Then it’s always ready, without a window.';
     const reads = 'reads each new save while you play, even with this page closed, so your History has no gaps.';
-    return st.here ? `R${reads.slice(1)}` : st.on ? `From the next start on, it ${reads}` : `Then it ${reads}`;
+    return st.here ? `R${reads.slice(1)}` : st.on ? 'From the next start on, it reads each new save while you play, so your History has no gaps.' : `Then it ${reads}`;
   }
 
   // ------------------------------------------------------------------ the box in wire control

@@ -93,6 +93,8 @@ pub struct Other {
     pub version: String,
     /// It runs in the background, without a window.
     pub quiet: bool,
+    /// Its icon is on screen.
+    pub icon: bool,
 }
 
 /// Asks the copy that left its port in `dir` whether it is there.
@@ -107,6 +109,7 @@ pub fn other(dir: &Path) -> Option<Other> {
         port: note.port,
         version: said["version"].as_str()?.to_string(),
         quiet: said["quiet"].as_bool().unwrap_or(false),
+        icon: said["icon"].as_bool().unwrap_or(true),
     })
 }
 
@@ -202,11 +205,12 @@ mod tests {
 
         let pid = std::process::id();
         let port = answer_once(format!(
-            r#"{{"app":"stellaris-overseer","version":"1.8.0","pid":{pid},"quiet":true}}"#
+            r#"{{"app":"stellaris-overseer","version":"1.8.0","pid":{pid},"quiet":true,"icon":false}}"#
         ));
         me.announce(port).unwrap();
         let o = other(dir.path()).unwrap();
-        assert_eq!((o.port, o.version.as_str(), o.quiet), (port, "1.8.0", true));
+        assert_eq!((o.port, o.version.as_str()), (port, "1.8.0"));
+        assert!(o.quiet && !o.icon);
         assert_eq!(o.url(), format!("http://127.0.0.1:{port}/"));
 
         // the port went to another program, or to a copy that didn't write this note

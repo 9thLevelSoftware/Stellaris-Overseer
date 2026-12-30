@@ -39,6 +39,7 @@ pub(crate) fn identity(app: &App) -> Value {
         "version": stellaris_update::VERSION,
         "pid": std::process::id(),
         "quiet": app.quiet,
+        "icon": tray::visible(),
     })
 }
 

@@ -183,7 +183,10 @@ fn main() -> ExitCode {
     let file = matches!(cli.command, Some(Command::Background))
         .then(stellaris_desktop::data_dir)
         .flatten()
-        .and_then(|d| std::fs::File::create(d.join("background.log")).ok());
+        .and_then(|d| {
+            std::fs::create_dir_all(&d).ok()?;
+            std::fs::File::create(d.join("background.log")).ok()
+        });
     match file {
         Some(f) => log
             .with_ansi(false)

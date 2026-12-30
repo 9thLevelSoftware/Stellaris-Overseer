@@ -60,15 +60,15 @@ The charts on the [History page](guide.md#history) are made from your saves, and
 - Closing the browser tab doesn't stop it. To quit, choose **Quit Overseer** in the icon's menu (right-click it; on macOS, click), or in wire control.
 - Starting the program again opens the copy that's already running. A console or Terminal window it started from isn't needed anymore. If you start a newer download, that one takes over.
 
-With no page open it only reads new saves: it then uses about 20 to 60 MB of memory, and next to no processor time between saves.
+With no page open it only reads new saves: it then uses about 20 to 100 MB of memory (the least on Windows, the most on macOS), and next to no processor time between saves.
 
 It's off until you tick it, for your user only, and needs no administrator rights. Unticking it removes it from the programs that start with your computer:
 
 | | Where the entry is |
 |---|---|
 | **Windows** | `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`. The Task Manager lists it under **Startup apps**. |
-| **macOS** | `~/Library/LaunchAgents/io.github.u-lf.stellaris-overseer.plist` |
-| **Linux** | `~/.config/autostart/stellaris-overseer.desktop`. Desktops read it at login. The Steam Deck's Gaming Mode probably doesn't: that isn't tested. |
+| **macOS** | `~/Library/LaunchAgents/io.github.u-lf.stellaris-overseer.plist`. macOS says that a background item was added, and lists it in System Settings under **General → Login Items & Extensions**. It has to be allowed there to start. |
+| **Linux** | `~/.config/autostart/stellaris-overseer.desktop`. Desktops read it at login; Xfce, KDE and GNOME are tested. The path to the program can't contain `'`, `"`, `` ` ``, `$`, `\` or `%`, and the app says so if it does. The Steam Deck's Gaming Mode probably doesn't read it: that isn't tested. |
 
 Switch it off before you delete the program, or the entry stays behind and points at nothing. If you move the program, start it once from its new place and the entry follows.
 
@@ -76,7 +76,7 @@ Some Linux desktops have no system tray, such as GNOME without the AppIndicator 
 
 ## Updates
 
-You only download once. When a new version is out, the masthead shows a **Late edition** stamp. Click it to see what's new, then **Update now**. Under **Updates** in wire control (`O`) you choose:
+You only download once. When a new version is out, the masthead shows a **Late edition** stamp. Click it (or press `E`) to see what's new, then **Update now**. Under **Updates** in that window you choose:
 
 | | |
 |---|---|
