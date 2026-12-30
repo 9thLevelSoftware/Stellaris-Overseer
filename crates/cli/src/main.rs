@@ -117,6 +117,9 @@ pub enum Command {
         #[arg(long)]
         no_open: bool,
     },
+    /// Run the dashboard without a window, as an icon next to the clock. This is what
+    /// starts with the computer when you switch that on in wire control (O)
+    Background,
     /// Check GitHub for a newer version and install it (release downloads)
     Update {
         /// Only show what's new; don't install it
@@ -172,13 +175,22 @@ fn main() -> ExitCode {
         1 => "info",
         _ => "debug",
     };
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| level.into()),
-        )
-        .with_writer(std::io::stderr)
-        .without_time()
-        .init();
+    let log = tracing_subscriber::fmt().with_env_filter(
+        tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| level.into()),
+    );
+    // in the background nobody sees a console: what goes wrong is kept in a small file,
+    // begun anew at every start
+    let file = matches!(cli.command, Some(Command::Background))
+        .then(stellaris_desktop::data_dir)
+        .flatten()
+        .and_then(|d| std::fs::File::create(d.join("background.log")).ok());
+    match file {
+        Some(f) => log
+            .with_ansi(false)
+            .with_writer(std::sync::Mutex::new(f))
+            .init(),
+        None => log.with_writer(std::io::stderr).without_time().init(),
+    }
 
     match commands::run(&cli) {
         Ok(()) => ExitCode::SUCCESS,

@@ -194,12 +194,12 @@
     </div>`;
   }
 
-  // display: durations, the paper and other empires
+  // display: durations, the paper and other empires; below them, starting with the computer
   const dispCol = () => `<div class="wc-disp">
       <div class="wc-sw"><span class="wc-sub">${gi('time')}DURATIONS</span><span class="seg mini"><button data-pp="time:ym" title="3 years 4 months">3 YR 4 MO</button><button data-pp="time:dec" title="3.3 years">3.3 YR</button></span></div>
       <div class="wc-sw"><span class="wc-sub">${gi('paper')}PAPER</span><span class="seg mini"><button data-pp="paper:day" title="Day: today's light paper"><i class="paper-sw day" aria-hidden="true"></i>DAY</button><button data-pp="paper:blackout" title="Blackout: charcoal paper with bone ink, for the dark"><i class="paper-sw blackout" aria-hidden="true"></i>BLACKOUT</button></span></div>
-      <div class="wc-sw"><span class="wc-sub">${gi('intel')}OTHER EMPIRES</span><span class="seg mini"><button data-pp="intel:all" title="Everything the save knows">${H.g('look')}ALL</button><button data-pp="intel:intel" title="Only what your intel would show in-game">${H.g('intel')}INTEL</button><button data-pp="intel:off" title="Hide other empires">${H.g('hidden')}OFF</button></span></div>
-      <p class="wc-note">${pref('intel') === 'intel' ? 'Empires and the Map show other empires only as far as your intel reaches, as in the game. The Map leaves out systems you have not explored.' : pref('intel') === 'off' ? 'Empires shows only your own empire; the Map shows your explored space with every other empire unnamed. Viewing as another empire still works from the Empire list.' : 'Empires and the Map show everything the save records about other empires.'}</p>
+      <div class="wc-sw"><span class="wc-sub">${gi('intel')}OTHER EMPIRES</span><span class="seg mini"><button data-pp="intel:all" title="Empires and the Map show everything the save records about other empires">${H.g('look')}ALL</button><button data-pp="intel:intel" title="Empires and the Map show other empires only as far as your intel reaches, as in the game. The Map leaves out systems you have not explored">${H.g('intel')}INTEL</button><button data-pp="intel:off" title="Empires shows only your own empire; the Map shows your explored space with every other empire unnamed. Viewing as another empire still works from the Empire list">${H.g('hidden')}OFF</button></span></div>
+      ${MF.bg ? MF.bg.box() : ''}
     </div>`;
 
   function bandHtml() {

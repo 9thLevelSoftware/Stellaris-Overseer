@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/core",
+    "crates/desktop",
     "crates/save",
     "crates/gamedata",
     "crates/export",
@@ -49,6 +50,7 @@ flate2 = "1.1"
 base64 = "0.23"
 
 stellaris-core = { path = "crates/core" }
+stellaris-desktop = { path = "crates/desktop" }
 stellaris-save = { path = "crates/save" }
 stellaris-gamedata = { path = "crates/gamedata" }
 stellaris-export = { path = "crates/export" }

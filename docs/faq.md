@@ -74,6 +74,10 @@ Only the Steam version is tested. Setting the game folder and save folders in th
 
 The program isn't code-signed, so Windows shows an "unknown publisher" warning and macOS says Apple could not verify it. You only need to allow it once: see [Installing](install.md) for the steps.
 
+### Can it run by itself, so I don't forget it?
+
+Yes. Press `O` and tick **Start with my computer**. It then runs without a window and reads each new save while you play, so the History page has no gaps. It only works for a moment when the game writes a save. See [Running in the background](install.md#running-in-the-background).
+
 ### How do I update it?
 
 You don't need to download it again. When a new version is out, a **Late edition** stamp appears in the masthead: click it and choose **Update now**. See [Updates](install.md#updates).

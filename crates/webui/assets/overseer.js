@@ -258,8 +258,16 @@
   let pollT = null, polling = false;
   // the program's version, and where an update is: an install ends with the server
   // restarting as the new version, and the page then reloads into it
-  let version = null, phase = 'idle';
+  let version = null, phase = 'idle', pid = null;
   const UPDATING = new Set(['download', 'verify', 'install', 'restart']);
+  // the program said it is about to close or move: until it answers again that isn't a
+  // lost contact. {loading|error: what to say, back(): it answers again}
+  let left = null;
+  function leave(v) {
+    left = {...v, pid, until: v.loading ? Date.now() + 40000 : Infinity};
+    setStatus({loading: v.loading || null, error: v.error || null});
+    clearTimeout(pollT); pollT = setTimeout(poll, 600);
+  }
   async function poll() {
     clearTimeout(pollT);
     if (polling) return;
@@ -272,14 +280,20 @@
       }
       version = p.version || version;
       phase = (p.upd && p.upd.phase) || 'idle';
+      // still the copy that is about to go
+      if (left && p.pid === left.pid && Date.now() < left.until) return;
+      pid = p.pid;
+      const back = left && left.back; left = null;
+      if (back) back();
       emit('poll', p);
       setStatus({loading: p.loading, error: p.error, pinned: p.pinned});
       if (p.gen && p.gen !== gen) await pull();
     } catch (e) {
-      setStatus(phase === 'install' || phase === 'restart' ? {loading: 'Starting the new version', error: null} : {loading: null, error: LOST});
+      if (left && Date.now() < left.until) setStatus({loading: left.loading || null, error: left.error || null});
+      else setStatus(phase === 'install' || phase === 'restart' ? {loading: 'Starting the new version', error: null} : {loading: null, error: LOST});
     } finally {
       polling = false;
-      pollT = setTimeout(poll, UPDATING.has(phase) ? 700 : 2000);
+      pollT = setTimeout(poll, UPDATING.has(phase) || (left && left.loading) ? 700 : 2000);
     }
   }
 
@@ -347,7 +361,7 @@
     on(ev, cb) { subs[ev].add(cb); return () => subs[ev].delete(cb); },
     saves: () => getJSON('/api/saves'),
     selectSave, selectEmpire, exportText, copyText, SECTIONS, updateStatus, updateAct,
-    start: poll,
+    start: poll, leave,
     // helpers
     num, short, signed, clamp, pct, esc, named, NOT_FOUND,
     RESEARCH, stabLevel, catchAll, jobsTotals, countNamed, researchNet, alerts, parseAct,

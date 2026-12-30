@@ -218,3 +218,68 @@ fn a_campaign_is_caught_up_and_answered() {
     assert!(h.next(&b).is_none());
     assert_eq!(std::fs::read_dir(none.path()).unwrap().count(), 0);
 }
+
+#[test]
+fn a_copy_nobody_looks_at_records_the_same() {
+    let saves = tempfile::tempdir().unwrap();
+    let camp = saves.path().join("camp_1");
+    std::fs::create_dir_all(&camp).unwrap();
+    for f in ["early_2200_new_start.sav", "mid_2264_06_07.sav"] {
+        std::fs::copy(fixtures().join(f), camp.join(f)).unwrap();
+    }
+    let newest = camp.join("mid_2264_06_07.sav");
+    let Some(b) = bundle(&newest) else { return };
+    let cfg = stellaris_core::Config::default().resolve_with(None, Path::new("."));
+
+    let kept = |alone: bool| -> Vec<String> {
+        let dir = tempfile::tempdir().unwrap();
+        let h = history(dir.path(), saves.path(), true);
+        while let Some(f) = h.next_in(&camp, &newest) {
+            let added = if alone {
+                h.read_alone(&cfg, &f)
+            } else {
+                h.read(&b, &f)
+            };
+            assert!(added.is_ok(), "{}", f.path.display());
+        }
+        std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|x| x == "jsonl"))
+            .map(|p| std::fs::read_to_string(p).unwrap())
+            .collect()
+    };
+    let (with_page, alone) = (kept(false), kept(true));
+    assert_eq!(with_page.len(), 1);
+    assert_eq!(with_page, alone);
+}
+
+#[test]
+fn the_game_being_played_is_recorded_while_another_is_shown() {
+    let saves = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let put = |camp: &str, f: &str, age: u64| {
+        let to = saves.path().join(camp);
+        std::fs::create_dir_all(&to).unwrap();
+        std::fs::copy(fixtures().join(f), to.join(f)).unwrap();
+        let t = SystemTime::now() - Duration::from_secs(age);
+        let file = std::fs::File::options().write(true).open(to.join(f));
+        file.unwrap().set_modified(t).unwrap();
+        to.join(f)
+    };
+    let old = put("old_1", "early_2200_new_start.sav", 500);
+    let Some(b) = bundle(&old) else { return };
+    let cfg = stellaris_core::Config::default().resolve_with(None, Path::new("."));
+    let h = history(dir.path(), saves.path(), true);
+    assert!(h.read(&b, &h.next(&b).unwrap()).is_ok());
+    assert!(h.next(&b).is_none() && h.next_elsewhere(&b).is_none());
+
+    let new = put("new_2", "mid_2264_06_07.sav", 0);
+    let f = h.next_elsewhere(&b).unwrap();
+    assert_eq!(f.path, new);
+    assert!(h.read_alone(&cfg, &f).is_ok());
+    assert!(h.next_elsewhere(&b).is_none(), "once is enough");
+    assert!(h.next(&b).is_none());
+    // both files are from the same game, so they share one history
+    assert_eq!(h.status(&b)["saves"], json!(2));
+}

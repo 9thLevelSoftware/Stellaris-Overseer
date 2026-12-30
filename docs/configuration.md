@@ -43,11 +43,11 @@ Parsed game files are cached in `%LOCALAPPDATA%\stellaris-overseer\cache` (on ma
 
 ## History
 
-The game overwrites its old autosaves, so while the dashboard is open it reads each save of the campaign it shows once and keeps the figures. The [History page](guide.md#history) draws its chart, map and story from them.
+The game overwrites its old autosaves, so while the app runs it reads each save of the campaign it shows once and keeps the figures. The [History page](guide.md#history) draws its chart, map and story from them.
 
 - **Where:** one file per campaign in `%LOCALAPPDATA%\stellaris-overseer\history` (on macOS, `~/Library/Application Support/stellaris-overseer/history`; on Linux, `~/.local/share/stellaris-overseer/history`), or the folder set with `[history] dir`. A save takes about 25 KB, so a 200-year game with two autosaves a year comes to roughly 10 MB.
 - **What:** every empire's strength, borders, wars, federations and rulers; your own economy, colonies, fleets, factions, leaders and techs; and the game's own event log.
-- **Only while the app is open.** When it starts it catches up on the saves still in the folder. Autosaves the game overwrote in the meantime are missing.
+- **Only while the app runs.** When it starts it catches up on the saves still in the folder. Autosaves the game overwrote in the meantime are missing. Let it [run in the background](install.md#running-in-the-background) and none are.
 - **Loading an older save and playing on:** your history follows the game you're in now. What you played before going back is left out, and the app tells the two apart by the game's own event log. If you load a save from the game you left, the history follows that one instead.
 - **When something's in the way:** if the file can't be written (a full disk, or another program holding it), the page says so and the app tries again every minute. No save is given up on because of it. The folder can't be inside the game's own folders.
 - **Turning it off:** `[history] record = false`. Nothing new is recorded then; what's already recorded is kept, and still shown for the saves that are in it. Deleting a history file is safe for your saves, but figures from overwritten autosaves can't be recovered.
@@ -60,7 +60,8 @@ Double-clicking the program opens the dashboard. From a terminal it also takes c
 
 | Command | What it does |
 |---|---|
-| `ui` | Opens the dashboard in your browser (port 7878; change with `--port` or `[ui] port`). This is also what the exe does with no command, such as a double-click. |
+| `ui` | Opens the dashboard in your browser (port 7878; change with `--port` or `[ui] port`). This is also what the exe does with no command, such as a double-click. If a copy is already running it opens that one; with `--port`, `--save` or `--config` it always starts one of its own. |
+| `background` | Runs the dashboard without a window, as an icon next to the clock. This is what starts with your computer when you [switch that on](install.md#running-in-the-background). If something goes wrong there, `background.log` says what: it's in `%LOCALAPPDATA%\stellaris-overseer` (on macOS, `~/Library/Application Support/stellaris-overseer`; on Linux, `~/.local/share/stellaris-overseer`). |
 | `export [sections]` | Prints the status brief. Sections: `all` (default), or a comma-separated list of `economy`, `megastructures`, `research`, `planets`, `colonization`, `fleets`, `starbases`, `empires`. Options: `--format json`, `--copy` (to the clipboard), `--out file.md`. |
 | `watch` | Waits for new saves and autosaves, then rewrites `output\empire_status.md` and `output\techtree.html`. Options: `--copy`, `--format json`, `--once`. |
 | `tech <name>` | One technology: area, tier, cost, weight, prerequisites, what it leads to and unlocks, and whether your empire meets its conditions. Accepts part of the English name or the `tech_` key. `--json`, `--no-save`. |

@@ -191,6 +191,18 @@ impl Config {
         candidates.into_iter().find(|p| p.is_file())
     }
 
+    /// Whether the program finds the config file `p` (an absolute path) no matter
+    /// which folder it is started from.
+    pub fn finds(p: &Path) -> bool {
+        let beside = std::env::current_exe()
+            .ok()
+            .and_then(|e| e.parent().map(Path::to_path_buf));
+        let own = dirs::config_dir().map(|c| c.join(APP_DIR));
+        let legacy = dirs::config_dir().map(|c| c.join(LEGACY_APP_DIR));
+        p.parent()
+            .is_some_and(|dir| [beside, own, legacy].iter().flatten().any(|d| d == dir))
+    }
+
     pub fn resolve(explicit: Option<&Path>) -> Result<ResolvedConfig> {
         let source = Self::find_config_file(explicit);
         if let (Some(p), Some(_)) = (&source, explicit) {

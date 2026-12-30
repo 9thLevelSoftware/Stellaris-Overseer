@@ -63,6 +63,7 @@ cargo fmt --all --check
 | `crates/history` | A campaign's history: what each save said, kept in one file per campaign, leaving out saves from a game you went back on |
 | `crates/techtree` | Tech states for an empire, dangerous techs, text view, offline HTML page |
 | `crates/webui` | Local web server and the dashboard |
+| `crates/desktop` | Running in the background: one copy at a time, starting with the computer, no console window, and the icon next to the clock on each system |
 | `crates/update` | New versions: asking GitHub for releases, the download, its checksum check, unpacking the macOS and Linux zips, and swapping the program |
 | `crates/cli` | The `stellaris-overseer` command |
 

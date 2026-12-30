@@ -10,21 +10,23 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{bail, Context as _, Result};
 use serde_json::{json, Value};
 use stellaris_core::ResolvedConfig;
+use stellaris_desktop::instance::Instance;
 use stellaris_export::{ExportConfig, Format};
 use stellaris_gamedata::{art, GameData};
 use stellaris_save::extract::EmpireFlag;
-use stellaris_save::{find_saves, load_save, newest_save, SaveFileInfo, Snapshot};
+use stellaris_save::{find_saves, load_save, newest_save, LoadedSave, SaveFileInfo, Snapshot};
 use stellaris_techtree::TechTree;
 
+pub mod background;
 mod history;
 mod updates;
+use background::{Control, HANDOVER_ENV};
 use history::History;
 use updates::Updates;
 
@@ -64,6 +66,11 @@ const ASSETS: &[(&str, &str, &str)] = &[
         "edition.js",
         "text/javascript; charset=utf-8",
         include_str!("../assets/edition.js"),
+    ),
+    (
+        "background.js",
+        "text/javascript; charset=utf-8",
+        include_str!("../assets/background.js"),
     ),
     (
         "views.js",
@@ -164,6 +171,12 @@ pub struct Options {
     pub open_browser: bool,
     /// Show this save instead of following the newest one.
     pub pinned: Option<PathBuf>,
+    /// Held while this is the copy that starting the program again leads to.
+    pub instance: Option<Instance>,
+    /// This copy has no window, only an icon next to the clock.
+    pub quiet: bool,
+    /// Called once the dashboard answers.
+    pub ready: Option<Box<dyn FnOnce(Control) + Send>>,
 }
 
 /// Everything shown for one save, prepared once per load.
@@ -223,7 +236,25 @@ struct App {
     history: History,
     /// The listener, so an update can stop it and hand the port to the new version.
     server: Mutex<Option<Arc<tiny_http::Server>>>,
-    restart: AtomicBool,
+    instance: Mutex<Option<Instance>>,
+    quiet: bool,
+    /// When a page last asked for something.
+    asked: Mutex<Option<Instant>>,
+    ending: Mutex<Option<End>>,
+}
+
+/// How long after its last request a page still counts as open. Browsers slow the timers
+/// of a tab in the background down to one a minute.
+const STILL_OPEN: Duration = Duration::from_secs(180);
+
+/// Why the dashboard stops answering.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum End {
+    /// An update put a new version in place, which starts now.
+    Updated,
+    /// The same program goes on in the background.
+    Background,
+    Quit,
 }
 
 impl App {
@@ -234,9 +265,12 @@ impl App {
         self.lock().wake = true;
         self.cv.notify_all();
     }
-    /// After an update: stop taking requests, so `serve` can start the new version.
-    fn request_restart(&self) {
-        self.restart.store(true, Ordering::SeqCst);
+    /// Stops taking requests, so `serve` can finish. The first reason counts.
+    fn end(&self, why: End) {
+        self.ending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_or_insert(why);
         if let Some(s) = self
             .server
             .lock()
@@ -248,7 +282,43 @@ impl App {
     }
     fn restarter(self: &Arc<Self>) -> Arc<dyn Fn() + Send + Sync> {
         let app = self.clone();
-        Arc::new(move || app.request_restart())
+        Arc::new(move || app.end(End::Updated))
+    }
+    /// Ends after the answer to the request that asked for it is on its way.
+    fn end_soon(self: &Arc<Self>, why: End) {
+        let app = self.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            app.end(why);
+        });
+    }
+    /// Whether someone looks at the dashboard. A copy with a window is always ready; one in
+    /// the background prepares nothing until a page is opened.
+    fn watched(&self) -> bool {
+        let asked = *self.asked.lock().unwrap_or_else(|e| e.into_inner());
+        !self.quiet || asked.is_some_and(|t| t.elapsed() < STILL_OPEN)
+    }
+    /// A page asked for something.
+    fn note_page(&self) {
+        let was = self.watched();
+        *self.asked.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+        if !was {
+            self.wake();
+        }
+    }
+    /// Gives up being the one copy.
+    fn step_aside(&self) {
+        self.instance
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+    }
+    /// Whether starting the program again leads here.
+    fn is_the_one(&self) -> bool {
+        self.instance
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some()
     }
 }
 
@@ -274,8 +344,9 @@ fn file_info(p: &Path) -> Result<SaveFileInfo> {
 /// Starts the server and blocks. Binds to 127.0.0.1 only.
 pub fn serve(cfg: ResolvedConfig, opts: Options) -> Result<()> {
     cfg.require_game_path()?;
-    // started by an update: wait for the old version's port and pick up where it was
-    let restarted = std::env::var_os(stellaris_update::RESTARTED_ENV).is_some();
+    // started by an update or by a copy that moves to the background: wait for its port
+    // and pick up where it was
+    let restarted = took_over();
     let resume: Value = std::env::var(RESUME_ENV)
         .ok()
         .filter(|_| restarted)
@@ -306,8 +377,17 @@ pub fn serve(cfg: ResolvedConfig, opts: Options) -> Result<()> {
         cv: Condvar::new(),
         art: Mutex::new(HashMap::new()),
         server: Mutex::new(Some(server.clone())),
-        restart: AtomicBool::new(false),
+        instance: Mutex::new(opts.instance),
+        quiet: opts.quiet,
+        // the page of the copy before this one is still open
+        asked: Mutex::new(restarted.then(Instant::now)),
+        ending: Mutex::new(None),
     });
+    if let Some(i) = &*app.instance.lock().unwrap_or_else(|e| e.into_inner()) {
+        if let Err(e) = i.announce(port) {
+            tracing::warn!("a second copy won't find this one: {e}");
+        }
+    }
     {
         let app = app.clone();
         std::thread::Builder::new()
@@ -345,6 +425,12 @@ pub fn serve(cfg: ResolvedConfig, opts: Options) -> Result<()> {
             eprintln!("could not open the browser ({e}); open {url} yourself");
         }
     }
+    if let Some(ready) = opts.ready {
+        ready(Control {
+            url: url.clone(),
+            app: app.clone(),
+        });
+    }
     let nudge = nudger(port);
     for req in server.incoming_requests() {
         let _ = nudge.send(());
@@ -356,11 +442,14 @@ pub fn serve(cfg: ResolvedConfig, opts: Options) -> Result<()> {
         });
     }
     drop(nudge);
-    if !app.restart.load(Ordering::SeqCst) {
+    let why = *app.ending.lock().unwrap_or_else(|e| e.into_inner());
+    if !matches!(why, Some(End::Updated | End::Background)) {
+        app.step_aside();
         return Ok(());
     }
-    // An update put the new version in place: free the port, then start it (on macOS
-    // and Linux it replaces this process, keeping the terminal window).
+    // Free the port and the right to be the one copy, then start what comes next. After
+    // an update that is the new version (on macOS and Linux it replaces this process,
+    // keeping the terminal window).
     app.server.lock().unwrap_or_else(|e| e.into_inner()).take();
     drop(server);
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -374,10 +463,22 @@ pub fn serve(cfg: ResolvedConfig, opts: Options) -> Result<()> {
             "empire": s.empire.as_ref().map(|(dir, c)| json!([dir.display().to_string(), c])),
         })
     };
+    app.step_aside();
+    if why == Some(End::Background) {
+        eprintln!("Stellaris Overseer now runs in the background.");
+        return background::hand_over(&app, resume.to_string());
+    }
     eprintln!("Starting the new version...");
     app.updates
         .start_new(&[(RESUME_ENV, resume.to_string())])
         .context("the new version is in place but didn't start; start Stellaris Overseer again")
+}
+
+/// Whether this process continues another copy's dashboard.
+pub fn took_over() -> bool {
+    [stellaris_update::RESTARTED_ENV, HANDOVER_ENV]
+        .iter()
+        .any(|v| std::env::var_os(v).is_some())
 }
 
 /// Opens a page (a URL or a file) in the user's browser.
@@ -446,6 +547,22 @@ fn loader(app: Arc<App>) {
     type Sig = (PathBuf, SystemTime, u64, Option<SystemTime>, Option<u64>);
     let mut last_sig: Option<Sig> = None;
     loop {
+        if !app.watched() {
+            // nobody looks: let go of what was prepared, and prepare nothing new
+            last_sig = None;
+            let s = app.lock();
+            let s = app
+                .cv
+                .wait_timeout_while(s, interval, |s| !s.wake)
+                .map_or_else(|e| e.into_inner().0, |r| r.0);
+            let old = {
+                let mut s = s;
+                s.wake = false;
+                s.bundle.take()
+            };
+            drop(old);
+            continue;
+        }
         let (pinned, empire, force) = {
             let mut s = app.lock();
             (
@@ -527,6 +644,18 @@ fn loader(app: Arc<App>) {
     }
 }
 
+/// The game's data for a save, with the names its mods and the empire's ideology give things.
+fn game_for(cfg: &ResolvedConfig, save: &LoadedSave, ideology: Option<&str>) -> Result<GameData> {
+    let mut game = stellaris_gamedata::cache::load_cached(
+        cfg.require_game_path()?,
+        &cfg.cache_dir,
+        Some(&save.meta.version),
+    )?;
+    stellaris_gamedata::mods::add_text(&mut game.loc, &cfg.mod_dirs(), &save.meta.mods);
+    game.loc.name_ideology(ideology);
+    Ok(game)
+}
+
 /// `country`: the empire chosen on the page, shown instead of the save's player.
 /// If it can't be shown (gone from this save, say), the save's player is shown
 /// and `viewing.note` says why.
@@ -551,14 +680,8 @@ fn build(cfg: &ResolvedConfig, info: &SaveFileInfo, country: Option<u64>) -> Res
         .raw
         .player_country
         .or_else(|| players.first().map(|p| p.country.0));
-    let mut game = stellaris_gamedata::cache::load_cached(
-        cfg.require_game_path()?,
-        &cfg.cache_dir,
-        Some(&save.meta.version),
-    )?;
-    stellaris_gamedata::mods::add_text(&mut game.loc, &cfg.mod_dirs(), &save.meta.mods);
-    game.loc
-        .name_ideology(snap.ideology.as_ref().map(|i| i.kind.as_str()));
+    let ideology = snap.ideology.as_ref().map(|i| i.kind.as_str());
+    let game = game_for(cfg, &save, ideology)?;
     stellaris_export::monthly::complete(&mut snap, &game);
     let export_cfg = ExportConfig::load_or_default(cfg.export_config.as_deref())?;
 
@@ -1118,6 +1241,10 @@ fn handle(app: &Arc<App>, mut req: tiny_http::Request, port: u16) -> Result<()> 
     let url = req.url().to_string();
     let path = url.split('?').next().unwrap_or("/").to_string();
     let method = req.method().clone();
+    // a second copy only asks who is there
+    if path != "/api/instance" {
+        app.note_page();
+    }
     use tiny_http::Method::*;
 
     if method == Post {
@@ -1213,9 +1340,12 @@ fn handle(app: &Arc<App>, mut req: tiny_http::Request, port: u16) -> Result<()> 
         }
         (Get, "/api/poll") => {
             let s = app.lock();
-            let mut v = json!({ "gen": s.gen, "loading": s.loading, "error": s.error, "pinned": s.pinned.as_ref().map(|p| p.display().to_string()) });
+            // 0: nothing to show yet
+            let gen = s.bundle.as_ref().map_or(0, |_| s.gen);
+            let mut v = json!({ "gen": gen, "loading": s.loading, "error": s.error, "pinned": s.pinned.as_ref().map(|p| p.display().to_string()) });
             drop(s);
             v["version"] = json!(stellaris_update::VERSION);
+            v["pid"] = json!(std::process::id());
             v["upd"] = app.updates.poll();
             v["history"] = app.history.pulse();
             send_json(req, 200, &v)
@@ -1442,6 +1572,24 @@ fn handle(app: &Arc<App>, mut req: tiny_http::Request, port: u16) -> Result<()> 
             drop(s);
             app.wake();
             send_json(req, 200, &json!({ "country": country }))
+        }
+        (Get, "/api/instance") => send_json(req, 200, &background::identity(app)),
+        (Get, "/api/background") => send_json(req, 200, &background::status(app)),
+        (Post, "/api/background") => {
+            let mut body = String::new();
+            req.as_reader().take(4 * 1024).read_to_string(&mut body)?;
+            let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+            let Some(on) = v.get("on").and_then(Value::as_bool) else {
+                return send_json(req, 400, &json!({ "error": "on must be true or false" }));
+            };
+            match background::switch(app, on) {
+                Ok(v) => send_json(req, 200, &v),
+                Err(e) => send_json(req, 409, &json!({ "error": format!("{e:#}") })),
+            }
+        }
+        (Post, "/api/quit") => {
+            app.end_soon(End::Quit);
+            send_json(req, 200, &json!({ "ok": true }))
         }
         (Get, "/api/update") => send_json(req, 200, &app.updates.status()),
         (Post, "/api/update/check") => {

@@ -10,6 +10,7 @@ path = "src/main.rs"
 [dependencies]
 chrono.workspace = true
 stellaris-core.workspace = true
+stellaris-desktop.workspace = true
 stellaris-save.workspace = true
 stellaris-gamedata.workspace = true
 clap.workspace = true

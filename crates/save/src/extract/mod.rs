@@ -105,6 +105,17 @@ impl<'a> Ctx<'a> {
     }
 }
 
+/// The player's country and the ideology it adopted, without reading the rest.
+pub fn player_and_ideology(
+    gs: &Gamestate,
+    player_override: Option<u64>,
+) -> Result<(u64, Option<String>)> {
+    let player = detect_player(gs, player_override)?.country;
+    let country = country_block(gs, player)?;
+    let ideology = states::states(gs, &country, player.0)?.ideology;
+    Ok((player.0, ideology.map(|i| i.kind)))
+}
+
 /// Extracts everything the export needs for the player's country.
 pub fn snapshot(save: &LoadedSave, player_override: Option<u64>) -> Result<Snapshot> {
     let gs = &save.gamestate;

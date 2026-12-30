@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+stellaris-desktop.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
@@ -21,9 +22,6 @@ ureq = { workspace = true, features = ["native-tls-no-default"] }
 # against one doesn't start with the next. TLS is built in, with the system's certificates.
 [target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
 ureq = { workspace = true, features = ["rustls", "platform-verifier"] }
-
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"

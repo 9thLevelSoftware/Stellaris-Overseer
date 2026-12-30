@@ -9,6 +9,7 @@ use stellaris_save::extract::{country_block, detect_player, empire_header};
 use crate::{context, Cli, Command, ConfigAction};
 
 mod export;
+mod start;
 mod tech;
 mod techtree;
 mod update;
@@ -49,7 +50,8 @@ pub fn run(cli: &Cli) -> Result<()> {
             out.as_deref(),
             *no_save,
         ),
-        Command::Ui { port, no_open } => ui(cli, *port, *no_open),
+        Command::Ui { port, no_open } => start::ui(cli, *port, *no_open),
+        Command::Background => start::quiet(cli),
         Command::Update { check } => update::run(*check),
         Command::Config { action } => {
             config_cmd(cli, action.as_ref().unwrap_or(&ConfigAction::Show))
@@ -256,18 +258,6 @@ fn print_config(cfg: &ResolvedConfig) {
             .map(|c| format!("country {c} (override)"))
             .unwrap_or_else(|| "auto-detect from save".into())
     );
-}
-
-fn ui(cli: &Cli, port: Option<u16>, no_open: bool) -> Result<()> {
-    let cfg = context::config(cli)?;
-    // the whole path: which campaign it is goes by its folder
-    let pinned = (cli.save.as_ref()).map(|p| std::path::absolute(p).unwrap_or_else(|_| p.clone()));
-    let opts = stellaris_webui::Options {
-        port: port.unwrap_or(cfg.raw.ui.port),
-        open_browser: !no_open && cfg.raw.ui.open_browser,
-        pinned,
-    };
-    stellaris_webui::serve(cfg, opts)
 }
 
 /// Regenerates the tech tree page in watch mode.

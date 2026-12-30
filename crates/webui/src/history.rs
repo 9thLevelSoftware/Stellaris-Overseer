@@ -11,8 +11,10 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Error, Result};
 use serde_json::{json, Value};
-use stellaris_history::{capture, Added, FileRef, Store, Story};
-use stellaris_save::{load_save, SaveFileInfo};
+use stellaris_core::ResolvedConfig;
+use stellaris_gamedata::GameData;
+use stellaris_history::{capture, Added, Capture, FileRef, Store, Story};
+use stellaris_save::{load_save, newest_save, LoadedSave, SaveFileInfo};
 
 use super::{fmt_time, App, Bundle};
 
@@ -144,6 +146,19 @@ fn inside(folder: &Path, dir: &Path) -> bool {
     parts(folder).starts_with(&parts(dir))
 }
 
+/// What is kept of a save. An observer game has no player: there it is the empire that
+/// is shown.
+fn keep(
+    save: &LoadedSave,
+    game: &GameData,
+    player_country: Option<u64>,
+    shown: u64,
+) -> Result<Capture> {
+    let players = stellaris_save::extract::list_players(&save.gamestate)?;
+    let also = player_country.or_else(|| players.is_empty().then_some(shown));
+    capture(save, game, also)
+}
+
 impl History {
     pub fn new(cfg: &stellaris_core::ResolvedConfig) -> History {
         let mut state = State::default();
@@ -182,17 +197,30 @@ impl History {
     }
 
     /// Follows the dashboard: whenever its campaign has a save that isn't
-    /// recorded yet, reads it.
+    /// recorded yet, reads it. While nobody looks at a copy in the background there
+    /// is no dashboard to follow, only the newest save. That one is also read when the
+    /// dashboard shows another campaign: it is the game being played.
     pub fn run(&self, app: &Arc<App>) {
         let interval = Duration::from_millis(app.cfg.raw.watch.poll_interval_ms.max(500));
         let mut caught = 0;
         loop {
+            let watched = app.watched();
             let shown = {
                 let s = app.lock();
-                s.bundle.clone().filter(|_| s.loading.is_none())
+                s.bundle.clone().filter(|_| watched && s.loading.is_none())
             };
-            let next = shown.as_ref().and_then(|b| self.next(b));
-            let (Some(b), Some(file)) = (shown, next) else {
+            let next = match &shown {
+                Some(b) => self.next(b),
+                None if watched => None,
+                None => newest_save(&self.save_dirs)
+                    .ok()
+                    .and_then(|f| self.next_in(f.path.parent()?, &f.path)),
+            };
+            let (next, shown) = match (next, shown) {
+                (None, Some(b)) => (self.next_elsewhere(&b), None),
+                other => other,
+            };
+            let Some(file) = next else {
                 if caught > 1 {
                     eprintln!(
                         "[{}] history: {caught} saves recorded",
@@ -203,15 +231,18 @@ impl History {
                 std::thread::sleep(interval);
                 continue;
             };
-            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.read(&b, &file)))
-                .unwrap_or_else(|_| Err(Fault::Save(anyhow::anyhow!("this save tripped a bug"))));
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match &shown {
+                Some(b) => self.read(b, &file),
+                None => self.read_alone(&app.cfg, &file),
+            }))
+            .unwrap_or_else(|_| Err(Fault::Save(anyhow::anyhow!("this save tripped a bug"))));
             match r {
                 Ok(Added::New) => caught += 1,
                 Ok(_) => {}
                 Err(e) => self.lock().went_wrong(&file, e),
             }
-            // `b` is dropped first: a replaced dashboard state isn't kept in memory
-            drop(b);
+            // dropped first: a replaced dashboard state isn't kept in memory
+            drop(shown);
             std::thread::sleep(BREATH);
         }
     }
@@ -219,7 +250,23 @@ impl History {
     /// The next save to read: the shown one, then the oldest (the game
     /// overwrites the oldest autosave next).
     fn next(&self, b: &Bundle) -> Option<SaveFileInfo> {
-        let folder = b.campaign.as_deref()?;
+        self.next_in(b.campaign.as_deref()?, &b.save.path)
+    }
+
+    /// The newest save of all, if it belongs to another campaign than the shown one and
+    /// isn't recorded yet.
+    fn next_elsewhere(&self, b: &Bundle) -> Option<SaveFileInfo> {
+        let newest = newest_save(&self.save_dirs).ok()?;
+        let folder = newest.path.parent()?;
+        if b.campaign.as_deref() == Some(folder) || !self.records(folder) {
+            return None;
+        }
+        let s = self.lock();
+        let paused = s.paused.is_some_and(|until| Instant::now() < until);
+        (!paused && !s.knows(&FileRef::from(&newest))).then_some(newest)
+    }
+
+    fn next_in(&self, folder: &Path, shown: &Path) -> Option<SaveFileInfo> {
         if !self.records(folder) {
             return None;
         }
@@ -232,19 +279,33 @@ impl History {
         if s.paused.is_some_and(|until| Instant::now() < until) {
             return None;
         }
-        let shown = files.iter().position(|f| f.path == b.save.path);
+        let shown = files.iter().position(|f| f.path == shown);
         (!files.is_empty()).then(|| files.swap_remove(shown.unwrap_or(0)))
     }
 
     fn read(&self, b: &Bundle, file: &SaveFileInfo) -> Result<Added, Fault> {
-        let broken = |e: stellaris_core::OverseerError| Fault::Save(e.into());
-        let save = load_save(&file.path).map_err(broken)?;
-        // an observer game has no player: keep the empire that is shown
-        let players = stellaris_save::extract::list_players(&save.gamestate).map_err(broken)?;
-        let also = b
-            .player_country
-            .or_else(|| players.is_empty().then_some(b.snap.player.country.0));
-        let cap = capture(&save, &b.game, also).map_err(Fault::Save)?;
+        let save = load_save(&file.path).map_err(|e| Fault::Save(e.into()))?;
+        let cap = keep(&save, &b.game, b.player_country, b.snap.player.country.0);
+        self.add(file, &save, cap.map_err(Fault::Save)?)
+    }
+
+    /// The same without a dashboard to take the game's names and the empire from.
+    fn read_alone(&self, cfg: &ResolvedConfig, file: &SaveFileInfo) -> Result<Added, Fault> {
+        let start = Instant::now();
+        let save = load_save(&file.path).map_err(|e| Fault::Save(e.into()))?;
+        let cap = (|| {
+            let (country, ideology) = stellaris_save::extract::player_and_ideology(
+                &save.gamestate,
+                cfg.raw.player_country,
+            )?;
+            let game = super::game_for(cfg, &save, ideology.as_deref())?;
+            keep(&save, &game, cfg.raw.player_country, country)
+        })();
+        tracing::info!("{} read in {:.1?}", file.display_name(), start.elapsed());
+        self.add(file, &save, cap.map_err(Fault::Save)?)
+    }
+
+    fn add(&self, file: &SaveFileInfo, save: &LoadedSave, cap: Capture) -> Result<Added, Fault> {
         let home = file.path.parent().unwrap_or(Path::new(""));
         let folder = folder_name(home);
         let id = cap.campaign.clone().unwrap_or_else(|| folder.clone());
@@ -253,10 +314,12 @@ impl History {
         // the file as it was when it was read, not when it was listed
         let read = FileRef::from(&save.info);
         if s.folder.as_deref() != Some(home) {
-            // the page turned to another campaign meanwhile: this one is finished on its own
-            return Store::open(&self.dir, &id, &folder, &cap.save_name)
+            // the page shows another campaign: this one is written on its own
+            let added = Store::open(&self.dir, &id, &folder, &cap.save_name)
                 .and_then(|mut x| x.add(&read, cap))
-                .map_err(Fault::File);
+                .map_err(Fault::File)?;
+            s.done.insert(FileRef::from(file));
+            return Ok(added);
         }
         let i = match s.stores.iter().position(|x| x.id() == id) {
             Some(i) => i,

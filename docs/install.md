@@ -6,7 +6,7 @@ Stellaris Overseer is one program file. Nothing is installed into the game, and 
 
 1. Get `stellaris-overseer.exe` from the [latest release](https://github.com/U-LF/Stellaris-Overseer/releases/latest).
 2. Put it in any folder and double-click it.
-3. The dashboard opens in your browser and follows your newest save. Keep the small console window open while you use it, and close it to stop.
+3. The dashboard opens in your browser and follows your newest save. Keep the small console window open while you use it, and close it to stop, or let it [run in the background](#running-in-the-background).
 
 The game folder and both save folders, the one in Documents and the Steam Cloud one, are found automatically.
 
@@ -51,9 +51,32 @@ It looks for the Steam version of the game in every Steam library, and for your 
 
 It's tested on Ubuntu and Linux Mint with Steam's own package and the game's Linux version. Flatpak, Snap and Proton are looked for, but nobody has reported back on them yet. For anything else, set the game folder and save folders in the [config](configuration.md#app-settings).
 
+## Running in the background
+
+The charts on the [History page](guide.md#history) are made from your saves, and the game soon overwrites its autosaves. What you play while the app is closed is missing from them. So let it start with your computer: tick **Start with my computer** in wire control (`O`), under Display. Then:
+
+- It starts quietly with your computer, without a window or a browser tab, and reads each new save while you play.
+- It's an icon next to the clock on Windows (maybe behind the `^` arrow), in the menu bar on macOS and in the system tray on Linux. Click it to open the dashboard; on macOS choose **Open Overseer** in the menu it shows.
+- Closing the browser tab doesn't stop it. To quit, choose **Quit Overseer** in the icon's menu (right-click it; on macOS, click), or in wire control.
+- Starting the program again opens the copy that's already running. A console or Terminal window it started from isn't needed anymore. If you start a newer download, that one takes over.
+
+With no page open it only reads new saves: it then uses about 20 to 60 MB of memory, and next to no processor time between saves.
+
+It's off until you tick it, for your user only, and needs no administrator rights. Unticking it removes it from the programs that start with your computer:
+
+| | Where the entry is |
+|---|---|
+| **Windows** | `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`. The Task Manager lists it under **Startup apps**. |
+| **macOS** | `~/Library/LaunchAgents/io.github.u-lf.stellaris-overseer.plist` |
+| **Linux** | `~/.config/autostart/stellaris-overseer.desktop`. Desktops read it at login. The Steam Deck's Gaming Mode probably doesn't: that isn't tested. |
+
+Switch it off before you delete the program, or the entry stays behind and points at nothing. If you move the program, start it once from its new place and the entry follows.
+
+Some Linux desktops have no system tray, such as GNOME without the AppIndicator extension. It works there too, only without the icon: start the program again to open the dashboard, and quit from wire control.
+
 ## Updates
 
-You only download once. When a new version is out, the masthead shows a **Late edition** stamp. Click it (or press `E`) to see what's new, then **Update now**. Under **Updates** in that window you choose:
+You only download once. When a new version is out, the masthead shows a **Late edition** stamp. Click it to see what's new, then **Update now**. Under **Updates** in wire control (`O`) you choose:
 
 | | |
 |---|---|
@@ -63,7 +86,7 @@ You only download once. When a new version is out, the masthead shows a **Late e
 
 An update downloads the release from GitHub, checks it against GitHub's checksum, swaps the program and restarts the dashboard, and the page reloads by itself. Your saves aren't touched by an update, and a download that doesn't match GitHub's checksum is never installed.
 
-On macOS and Linux it works the same way: the update replaces the program in the folder you unzipped it to and restarts it in the same terminal window, and macOS doesn't ask you to allow it again. Keep the program in a folder you can write to, such as one in Documents or your home folder, so the update can replace it.
+On macOS and Linux it works the same way: the update replaces the program in the folder you unzipped it to and restarts it in the same terminal window (or in the background, if that's where it runs), and macOS doesn't ask you to allow it again. Keep the program in a folder you can write to, such as one in Documents or your home folder, so the update can replace it.
 
 The choice is kept in `%LOCALAPPDATA%\stellaris-overseer\update.json` (on macOS, `~/Library/Application Support/stellaris-overseer/`; on Linux, `~/.local/share/stellaris-overseer/`). You can also turn checking off with `[updates] check = false` in the [config](configuration.md#app-settings). Builds from source never check by themselves.
 

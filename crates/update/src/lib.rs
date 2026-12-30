@@ -624,13 +624,18 @@ fn unquarantine(path: &Path) {
 
 /// Runs the downloaded program with `--version` and checks it answers with `version`.
 pub fn verify_runs(path: &Path, version: &str) -> Result<()> {
-    let mut child = Command::new(path)
-        .arg("--version")
+    let mut cmd = Command::new(path);
+    cmd.arg("--version")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .context("the new version wouldn't start")?;
+        .stderr(Stdio::null());
+    // no console window flashes up when this copy has none
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        cmd.creation_flags(stellaris_desktop::process::CREATE_NO_WINDOW);
+    }
+    let mut child = cmd.spawn().context("the new version wouldn't start")?;
     let start = Instant::now();
     loop {
         if let Some(status) = child.try_wait()? {
@@ -703,10 +708,19 @@ pub fn cleanup(paths: &Paths) -> Vec<PathBuf> {
 /// new version couldn't be started.
 pub fn restart(paths: &Paths, from_version: &str, extra: &[(&str, String)]) -> Result<()> {
     #[cfg(windows)]
-    stop_handing_down_handles();
+    stellaris_desktop::process::stop_handing_down_handles();
     let mut cmd = Command::new(&paths.exe);
     cmd.args(std::env::args_os().skip(1))
         .env(RESTARTED_ENV, from_version);
+    // a copy without a console window is replaced by one without
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        use stellaris_desktop::process::{console, Console, DETACHED_PROCESS};
+        if console() == Console::None {
+            cmd.creation_flags(DETACHED_PROCESS);
+        }
+    }
     for (k, v) in extra {
         cmd.env(k, v);
     }
@@ -723,26 +737,6 @@ pub fn restart(paths: &Paths, from_version: &str, extra: &[(&str, String)]) -> R
         cmd.spawn()
             .with_context(|| format!("starting {}", paths.exe.display()))?;
         Ok(())
-    }
-}
-
-/// Windows gives a new process every inheritable handle of the one that starts it,
-/// and the web server's connections to the browser are inheritable. Without this the
-/// new version would hold the page's open connections without ever answering or
-/// closing them, and the page would wait on them instead of reloading into it.
-/// The new process still gets the console: `Command` passes it fresh copies of the
-/// standard handles.
-#[cfg(windows)]
-fn stop_handing_down_handles() {
-    use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT};
-    // Handle values are multiples of 4: this covers the first 65,536 open at once,
-    // far more than the program ever has.
-    for v in (4..0x4_0000usize).step_by(4) {
-        // SAFETY: only clears the inherit flag; a value that isn't an open handle
-        // just makes the call fail.
-        unsafe {
-            SetHandleInformation(v as HANDLE, HANDLE_FLAG_INHERIT, 0);
-        }
     }
 }
 

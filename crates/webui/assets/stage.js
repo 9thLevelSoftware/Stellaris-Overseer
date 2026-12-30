@@ -1130,7 +1130,7 @@
   const gapKey = () => `<button class="hy-gapk" aria-label="What dotted lines mean"><svg class="hy-dl" width="30" height="8" aria-hidden="true"><path d="M2 4H29"/></svg>Dotted: no saves in between<b>?</b></button>`;
   const gapTip = () => `<b><svg class="hy-dl" width="30" height="8" aria-hidden="true"><path d="M2 4H29"/></svg><span>Dotted lines</span></b>
     <p>There is no save from those years, because the game overwrites its old autosaves. The line only joins the saves on either side, and a figure there is an estimate, marked ≈.</p>
-    ${N.d.recording ? '<p>Lines are solid where saves are at most three years apart. The app keeps the figures of every new save while it is open, so play with it running.</p>' : ''}
+    ${N.d.recording ? `<p>Lines are solid where saves are at most three years apart. The app keeps the figures of every new save ${MF.bg && MF.bg.on() ? 'on its own, as it runs in the background' : 'only while it runs. Let it start with your computer (in wire control, <b>O</b>) and there are no gaps'}.</p>` : ''}
     <p class="s">Dashes on a solid line are something else: they tell apart empires of nearly the same colour.</p>`;
   const onKey = e => e.target.closest && e.target.closest('#v-history .hy-gapk');
   document.addEventListener('pointerover', e => { if (onKey(e)) tip(gapTip(), e.clientX, e.clientY, onKey(e)); });
@@ -1143,13 +1143,13 @@
   function note(c) { return limits() + (c && c.gap ? gapKey() : ''); }
   function limits() {
     const say = (icon, t) => `<span>${icon ? H.g(icon) : ''}<em>${t}</em></span>`;
-    return (pulse.trouble ? say('warning', `New saves can’t be recorded: ${esc(pulse.trouble)}`) : '') + limit();
+    return (pulse.trouble ? say('warning', `New saves can’t be added to your history: ${esc(pulse.trouble)}`) : '') + limit();
   }
   function limit() {
     const say = (icon, t, title) => `<span${title ? ` title="${esc(title)}"` : ''}>${icon ? H.g(icon) : ''}<em>${t}</em></span>`;
     if (pulse.waiting > 1) return say('', `Reading ${pulse.waiting} older saves of this campaign. The chart fills in as they are done.`);
-    if (N.d.Y.length < 2) return say('', N.d.switched_off ? 'Recording is switched off (<b>[history] record</b> in the settings file), so there are no lines to draw.'
-      : N.d.recording ? 'One save so far. The lines grow from here: every new save adds a point while this app is open.' : 'This save isn’t in one of your save folders, so it isn’t recorded. The story comes from its own log.');
+    if (N.d.Y.length < 2) return say('', N.d.switched_off ? 'New saves aren’t added to your history: that’s switched off in the settings file (<b>[history] record</b>). So there are no lines to draw.'
+      : N.d.recording ? `One save so far. The lines grow from here: every new save adds a point${MF.bg && MF.bg.on() ? '' : ' while this app is open'}.` : 'This save isn’t in one of your save folders, so it isn’t added to your history. The story comes from its own log.');
     if (N.mode() === 'off') return say('hidden', 'Other empires are hidden <button data-cell="disp">Display</button>');
     if (N.mode() !== 'intel') return '';
     if (!N.d.own_intel) return say('intel', `Your saves keep your own empire’s intel. What ${esc(N.name(N.d.me))} knows is shown for today only.`);

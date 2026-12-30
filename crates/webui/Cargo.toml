@@ -5,6 +5,7 @@ edition.workspace = true
 
 [dependencies]
 stellaris-core.workspace = true
+stellaris-desktop.workspace = true
 stellaris-save.workspace = true
 stellaris-gamedata.workspace = true
 stellaris-export.workspace = true
