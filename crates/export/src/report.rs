@@ -86,6 +86,27 @@ pub struct ResourceRow {
     pub net: Option<f64>,
     /// `budget.last_month.balance` total for this resource.
     pub net_last_month: Option<f64>,
+    /// A nomad: about what waystations gather of it a month. No figure of the save has it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gathers: Option<f64>,
+    /// A nomad's energy and minerals: kept together in the Operational Reserves (`RESERVES`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pooled: bool,
+    /// The Operational Reserves: how much fits, and the game's word for how full they are.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub capacity: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub level: Option<ReserveLevel>,
+}
+
+/// The row of a nomad's Operational Reserves: energy and minerals in one store, one for one.
+pub const RESERVES: &str = "operational_reserves";
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ReserveLevel {
+    /// From 0, the lowest: Critical, Low, Medium, High.
+    pub stage: usize,
+    pub name: String,
 }
 
 /// (base + Σ add) × (1 + Σ mult) × galaxy_mult, less any federation fleet share.
@@ -162,6 +183,9 @@ pub struct WaystationStock {
     /// Those that are full of something: it stops piling up until a ship collects it.
     pub full: usize,
     pub total: ResourceMap,
+    /// About what all of them gather a month, by the game's rules (`gather`). The save has no
+    /// figure for it.
+    pub gathers: ResourceMap,
     /// Fullest first.
     pub stations: Vec<WaystationRow>,
 }
@@ -173,6 +197,8 @@ pub struct WaystationRow {
     pub system: Option<String>,
     pub level: Option<Named>,
     pub stock: ResourceMap,
+    /// About what it gathers a month.
+    pub gathers: ResourceMap,
     /// 0 to 1, as the game last noted it (once a month).
     pub fill: Option<f64>,
 }
@@ -483,7 +509,57 @@ pub struct StarbasesSection {
     pub outpost_count: usize,
 }
 
+/// A nomad's energy and minerals sit in one store, which the game shows as Operational Reserves and
+/// keeps as a situation. The stockpiles the save still lists for them run on past its capacity and
+/// mean nothing.
+fn pool_reserves(rows: &mut Vec<ResourceRow>, snap: &Snapshot, game: &GameData) {
+    const KIND: &str = "situation_nomad_economy";
+    let Some(s) = (snap.situations.iter()).find(|s| s.kind == KIND && snap.empire.nomadic) else {
+        return;
+    };
+    let mut both = ResourceRow {
+        key: RESERVES.into(),
+        name: game.loc.display(&format!("concept_{RESERVES}")),
+        stockpile: Some(s.progress),
+        income: None,
+        expense: None,
+        net: None,
+        net_last_month: None,
+        gathers: None,
+        pooled: false,
+        capacity: s.size,
+        level: (game.modifiers.situations.get(KIND))
+            .and_then(|d| d.stages.get(s.stage))
+            .map(|(k, _)| ReserveLevel {
+                stage: s.stage,
+                name: game.loc.display(k),
+            }),
+    };
+    for r in rows.iter_mut() {
+        if r.key != "energy" && r.key != "minerals" {
+            continue;
+        }
+        r.stockpile = None;
+        r.pooled = true;
+        for (to, v) in [
+            (&mut both.income, r.income),
+            (&mut both.expense, r.expense),
+            (&mut both.net, r.net),
+            (&mut both.net_last_month, r.net_last_month),
+            (&mut both.gathers, r.gathers),
+        ] {
+            if let Some(v) = v {
+                *to = Some(to.unwrap_or(0.0) + v);
+            }
+        }
+    }
+    rows.insert(0, both);
+}
+
 fn waystation_stock(snap: &Snapshot, n: &Names) -> Option<WaystationStock> {
+    if !snap.empire.nomadic {
+        return None;
+    }
     let mut stations: Vec<&stellaris_save::model::Starbase> = (snap.starbases.iter())
         .filter(|s| s.level.as_deref().is_some_and(|l| l.contains("waystation")))
         .collect();
@@ -500,18 +576,26 @@ fn waystation_stock(snap: &Snapshot, n: &Names) -> Option<WaystationStock> {
     for (k, v) in stations.iter().flat_map(|s| s.stock.iter()) {
         *total.entry(k.clone()).or_insert(0.0) += v;
     }
+    let em = crate::mods::empire_modifiers(snap, n.game);
+    let month = crate::gather::Gatherer::new(snap, n.game, &em).month();
+    let mut gathers = ResourceMap::new();
+    for (k, v) in month.values().flatten() {
+        *gathers.entry(k.clone()).or_insert(0.0) += v;
+    }
     Some(WaystationStock {
         count: stations.len(),
         full: (stations.iter())
             .filter(|s| s.fill.is_some_and(|f| f >= 1.0))
             .count(),
         total,
+        gathers,
         stations: (stations.iter())
             .map(|s| WaystationRow {
                 id: s.id.0,
                 system: s.system.as_ref().map(|x| n.template(&x.name)),
                 level: s.level.as_deref().map(|l| n.starbase_level(l)),
                 stock: s.stock.clone(),
+                gathers: month.get(&s.id.0).cloned().unwrap_or_default(),
                 fill: s.fill,
             })
             .collect(),
@@ -766,7 +850,8 @@ pub fn build(snap: &Snapshot, game: &GameData, cfg: &ExportConfig) -> Report {
                 None
             }
         };
-        let resources = keys
+        let waystations = waystation_stock(snap, &n);
+        let mut resources: Vec<ResourceRow> = keys
             .iter()
             .map(|k| ResourceRow {
                 key: k.clone(),
@@ -778,8 +863,13 @@ pub fn build(snap: &Snapshot, game: &GameData, cfg: &ExportConfig) -> Report {
                 net_last_month: e
                     .last_month_found
                     .then(|| e.last_month_net.get(k).copied().unwrap_or(0.0)),
+                gathers: waystations.as_ref().and_then(|w| w.gathers.get(k).copied()),
+                pooled: false,
+                capacity: None,
+                level: None,
             })
             .collect();
+        pool_reserves(&mut resources, snap, game);
         EconomySection {
             resources,
             budget_found: e.budget_found,
@@ -920,7 +1010,7 @@ pub fn build(snap: &Snapshot, game: &GameData, cfg: &ExportConfig) -> Report {
                     })
                     .collect()
             }),
-            waystations: waystation_stock(snap, &n),
+            waystations,
             edicts: cfg.economy.show_policies_and_edicts.then(|| {
                 snap.edicts
                     .iter()

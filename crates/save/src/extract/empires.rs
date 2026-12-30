@@ -123,6 +123,15 @@ pub struct EmpireRecord {
     /// working out its own modifiers (not written out).
     #[serde(skip)]
     pub research: Vec<crate::model::ResearchedTech>,
+    /// What its mining and its research stations earned this month
+    /// (`budget.current_month.income.orbital_mining_deposits` and `orbital_research_deposits`),
+    /// for working out what its stations add to a deposit (not written out).
+    #[serde(skip)]
+    pub station_income: [ResourceMap; 2],
+    /// A nomad: the empires its waylines are joined with by a pact
+    /// (`waystation_networks_manager.connected_countries`; not written out).
+    #[serde(skip)]
+    pub wayline_partners: Vec<u64>,
     #[serde(skip)]
     pub traditions: crate::model::Traditions,
 }
@@ -738,6 +747,16 @@ fn empire(
         stockpile: eco.stockpile,
         net: eco.net,
         budget_found: eco.budget_found,
+        station_income: ["orbital_mining_deposits", "orbital_research_deposits"].map(|k| {
+            (eco.income_by_category.iter())
+                .find(|(c, _)| c == k)
+                .map(|(_, m)| m.clone())
+                .unwrap_or_default()
+        }),
+        wayline_partners: c
+            .path_block(&["waystation_networks_manager", "connected_countries"])
+            .map(|b| b.items_u64())
+            .unwrap_or_default(),
         federation: opt_id(c, "federation"),
         associated_federation: opt_id(c, "associated_federation"),
         overlord: opt_id(c, "overlord").map(CountryId),

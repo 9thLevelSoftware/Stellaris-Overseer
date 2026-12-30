@@ -12,6 +12,7 @@ pub mod sim;
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
+use stellaris_export::report::RESERVES;
 use stellaris_save::extract::science::SLeader;
 
 use crate::systems::SystemInfo;
@@ -237,7 +238,14 @@ pub fn science(
             .collect(),
         stock: rows
             .iter()
-            .filter_map(|r| Some((r.key.clone(), r.stockpile?)))
+            .filter_map(|r| {
+                // a nomad's energy and minerals are in one store
+                let held = match r.pooled {
+                    true => rows.iter().find(|x| x.key == RESERVES)?.stockpile?,
+                    false => r.stockpile?,
+                };
+                Some((r.key.clone(), held))
+            })
             .collect(),
         closed: closed.clone(),
         guards,

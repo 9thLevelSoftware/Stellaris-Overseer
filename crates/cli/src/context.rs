@@ -85,11 +85,12 @@ pub fn load_game(cfg: &ResolvedConfig) -> Result<stellaris_gamedata::GameData> {
 
 pub fn load_everything(cfg: &ResolvedConfig, path: &Path) -> Result<Loaded> {
     let save = load(path)?;
-    let snapshot = stellaris_save::snapshot(&save, cfg.raw.player_country)
+    let mut snapshot = stellaris_save::snapshot(&save, cfg.raw.player_country)
         .with_context(|| format!("extracting empire data from {}", path.display()))?;
     let mut game = load_game_for(cfg, Some(&save.meta))?;
     game.loc
         .name_ideology(snapshot.ideology.as_ref().map(|i| i.kind.as_str()));
+    stellaris_export::monthly::complete(&mut snapshot, &game);
     Ok(Loaded { snapshot, game })
 }
 

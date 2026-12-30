@@ -1689,8 +1689,13 @@ pub fn threats(cx: &Ctx, sx: &BTreeMap<u64, SystemInfo>, megas: &[MegaRow]) -> T
         for mg in megas.iter().filter(|x| take_ids.contains(&x.sys)) {
             if let Some(net) = mg.net {
                 facts.push(format!(
-                    "{} has a {} that {} about {} a month at market prices",
+                    "{} has {} {} that {} about {} a month at market prices",
                     cx.sys_name[&mg.sys],
+                    if mg.name.starts_with(['A', 'E', 'I', 'O', 'U']) {
+                        "an"
+                    } else {
+                        "a"
+                    },
                     mg.name,
                     if net >= 0.0 { "makes" } else { "costs you" },
                     net.abs().round()
@@ -1886,6 +1891,10 @@ pub fn threats(cx: &Ctx, sx: &BTreeMap<u64, SystemInfo>, megas: &[MegaRow]) -> T
                 ),
             })
             .collect();
+        let below_top = |mg: &MegaRow| {
+            let top = mg.ladder.last().map(|s| s.stage);
+            split_stage(&mg.kind).1.zip(top).is_some_and(|(s, t)| s < t)
+        };
         let gain: Vec<Gain> = list
             .iter()
             .map(|(mg, best, _)| {
@@ -1966,8 +1975,10 @@ pub fn threats(cx: &Ctx, sx: &BTreeMap<u64, SystemInfo>, megas: &[MegaRow]) -> T
             one: format!(
                 "Worth about {} a month at market prices once {}.",
                 total.round(),
-                if gain.iter().any(|x| x.now.is_some()) {
+                if list.iter().any(|(mg, ..)| below_top(mg)) {
                     "upgraded"
+                } else if gain.iter().any(|x| x.now.is_some()) {
+                    "taken and set to the best process"
                 } else {
                     "taken"
                 }

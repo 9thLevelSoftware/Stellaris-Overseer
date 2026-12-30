@@ -97,7 +97,8 @@
     d.makes = new Map();
     for (const [i, x] of d.sxBy) { const m = Object.assign({}, x.out || {}); d.makes.set(i, m); }
     for (const mg of d.megas) {
-      if (!mg.makes) continue;
+      // swarms and furnaces are in the system's own figure already
+      if (!mg.makes || mg.fam === 'dyson_swarm' || mg.fam === 'orbital_arc_furnace') continue;
       const m = d.makes.get(mg.sys) || {}; d.makes.set(mg.sys, m);
       for (const [r, v] of Object.entries(mg.makes)) m[r] = (m[r] || 0) + v;
     }
@@ -110,7 +111,7 @@
   X.level = o => o == null ? null : X.isMe(o) ? 'you' : (X.data.empires[String(o)] || {}).level || 'ignore';
   X.sname = i => (X.data.sys.get(i) || {}).n || '?';
   /* a nomad's waystation there takes this resource from the system's deposits */
-  X.collects = (x, r) => !!x.way && x.way.includes(r);
+  X.collects = (x, r) => !!x.way && r in x.way;
   X.jumpsTxt = i => { const j = X.data.jumps.get(i); return j == null ? '' : j === 0 ? (X.nomad() ? 'You are here' : 'Yours') : j === 1 ? '1 jump away' : j + ' jumps away'; };
 
   // ------------------------------------------------------------------ words and small pieces
@@ -377,7 +378,7 @@
     P.makes = mk.length ? `<div class="g-sub">Makes a month</div>${X.resRow(make, 9)}` : '';
     const deps = v => v.map(([r, n]) => `<span title="${esc(d.resName.get(r) || r)}">${X.ico(r)}<b>${X.k(n)}</b></span>`).join('');
     const untapped = Object.entries(x.dep || {}).filter(([r]) => !X.collects(x, r)).map(([r, [a, b]]) => [r, a - b]).filter(([, v]) => v >= 1);
-    P.unt = (x.way || []).length ? `<div class="g-sub">Deposits your waystation collects</div><span class="g-res">${deps(x.way.map(r => [r, x.dep[r][0]]))}</span>` : '';
+    P.unt = Object.keys(x.way || {}).length ? `<div class="g-sub" title="Worked out by the game's rules, with your Collection Efficiency">Your waystation gathers a month, est.</div>${X.resRow(x.way, 9)}` : '';
     P.unt += !untapped.length ? '' : `<div class="g-sub">${P.unt ? 'Not collected' : 'Not mined yet'}</div><span class="g-res un">${deps(untapped)}</span>`;
     P.megas = megas.length ? `<div class="g-sub">Megastructures</div>${megas.map(m => X.megaRow(m)).join('')}` : '';
     if ((x.pl || []).length) {

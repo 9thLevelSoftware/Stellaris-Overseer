@@ -378,6 +378,9 @@ pub struct EmpireCard {
     pub special_ships: Vec<HullCount>,
     /// The part of `power` in a nomad's arkships.
     pub arkship_power: f64,
+    /// Its energy and minerals are in its Operational Reserves, so `stock` has neither.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub nomadic: bool,
     /// The Galactic Community declared it the Crisis.
     pub declared_crisis: bool,
     /// Rank by fleet power among all listed countries (1 = strongest).
@@ -1242,8 +1245,16 @@ pub fn empires(snap: &Snapshot, game: &GameData) -> Option<EmpiresSection> {
                 .stockpile
                 .as_ref()
                 .map(|s| amounts(&n, s, false))
-                .unwrap_or_default(),
-            net: if e.budget_found {
+                .unwrap_or_default()
+                .into_iter()
+                // those of a nomad are one store that isn't in these figures
+                .filter(|a| !e.header.nomadic || !["energy", "minerals"].contains(&a.key.as_str()))
+                .collect(),
+            nomadic: e.header.nomadic,
+            net: if e.header.country.0 == snap.player.country.0 && e.budget_found {
+                // with the monthly trades, as on every other page
+                amounts(&n, &snap.economy.net, true)
+            } else if e.budget_found {
                 amounts(&n, &e.net, true)
             } else {
                 Vec::new()

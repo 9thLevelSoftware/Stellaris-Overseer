@@ -227,10 +227,10 @@ When a new version is out, a **Late edition** stamp appears in the masthead. The
 Nomads own no systems, so the dashboard follows your arkships and waystations instead:
 
 - **Planets** shows your arkships as the colonies they are: where each one is, its decks, jobs and build queue.
-- **Economy** lists what waits at your waystations. The game's monthly figures leave it out until a ship collects it, so a shortage alert tells you when there is some to collect.
-- **Military** lists your arkships and waystations, what each one holds and which are full.
-- **Megastructures** shows only what nomads can build, and about what a furnace pays into your waystation, with your collection bonuses.
-- **Map** marks your arkships and waystations, and leaves out forts, claims and closed borders, which don't apply to you. The Science layer says where a research agreement lets you dig.
+- **Overview** and **Economy** show your Operational Reserves in place of separate stocks of energy and minerals, and about what your waystations gather a month next to the monthly figures. The game leaves that out until a ship brings it in. Economy lists each waystation with what it gathers and what waits there.
+- **Military** lists your arkships and waystations, what each one holds and which are full. The war chest counts what your waystations gather as income, as if ships brought all of it in.
+- **Megastructures** shows only what nomads can build, and about what a furnace pays into your waystation, with your Collection Efficiency.
+- **Map** marks your arkships and waystations, shows what your waystation in a system gathers, and leaves out forts, claims and closed borders, which don't apply to you. The Science layer says where a research agreement lets you dig.
 
 ## Your empire, your colours
 

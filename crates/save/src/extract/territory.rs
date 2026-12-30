@@ -12,7 +12,7 @@ use stellaris_core::Result;
 use super::planets::{block_of, system_ref};
 use super::Ctx;
 use crate::gamestate::Gamestate;
-use crate::model::{Body, MegastructureState, Starbase};
+use crate::model::{Body, MegastructureState, Starbase, WaystationSite};
 
 /// deposit id → type (`deposit.<id>.type`)
 fn deposit_types(gs: &Gamestate, ctx: &Ctx) -> Result<BTreeMap<u64, String>> {
@@ -30,9 +30,13 @@ fn deposit_types(gs: &Gamestate, ctx: &Ctx) -> Result<BTreeMap<u64, String>> {
     Ok(deposit_type)
 }
 
-/// planet id → the types of the megastructures on it (`megastructures.<id>.type` and `.planet`).
-fn megastructure_types(gs: &Gamestate) -> Result<BTreeMap<u64, Vec<String>>> {
+/// planet id → the types of the megastructures on it, and planet id → `overclock_type`.
+type MegaTypes = (BTreeMap<u64, Vec<String>>, BTreeMap<u64, String>);
+
+/// The megastructures on each planet (`megastructures.<id>.type`, `.planet`, `.overclock_type`).
+fn megastructure_types(gs: &Gamestate) -> Result<MegaTypes> {
     let mut out: BTreeMap<u64, Vec<String>> = BTreeMap::new();
+    let mut modes: BTreeMap<u64, String> = BTreeMap::new();
     if let Ok(db) = gs.database(&["megastructures"]) {
         for key in db.keys() {
             let Some(b) = block_of(db.get(key)?) else {
@@ -40,10 +44,13 @@ fn megastructure_types(gs: &Gamestate) -> Result<BTreeMap<u64, Vec<String>>> {
             };
             if let (Some(t), Some(p)) = (b.string("type"), b.u64("planet")) {
                 out.entry(p).or_default().push(t);
+                if let Some(o) = b.string("overclock_type") {
+                    modes.insert(p, o);
+                }
             }
         }
     }
-    Ok(out)
+    Ok((out, modes))
 }
 
 /// Whether a starbase of this `level` can stand in a system that belongs to someone else.
@@ -66,8 +73,9 @@ pub fn nomad_station(level: Option<&str>) -> bool {
 /// `ships.<id>.fleet` → the country listing that fleet in `fleets_manager.owned_fleets`).
 /// Sectors are not used: they do not list every owned system. An enclave, voidworms or the
 /// Caravaneers can have a station in an empire's system; the empire's own decides then.
-/// A nomad's waystation or arkship never makes a system theirs ([`nomad_station`]).
-fn system_owners(gs: &Gamestate, ctx: &Ctx) -> Result<BTreeMap<u64, u64>> {
+/// A nomad's waystation or arkship never makes a system theirs ([`nomad_station`]); the
+/// waystations are listed on their own.
+fn system_owners(gs: &Gamestate, ctx: &Ctx) -> Result<(BTreeMap<u64, u64>, Vec<WaystationSite>)> {
     let mut fleet_owner: BTreeMap<u64, u64> = BTreeMap::new();
     if let Ok(db) = gs.database(&["country"]) {
         for key in db.keys() {
@@ -84,6 +92,7 @@ fn system_owners(gs: &Gamestate, ctx: &Ctx) -> Result<BTreeMap<u64, u64>> {
     }
     let mut out = BTreeMap::new();
     let mut guests = BTreeMap::new();
+    let mut waystations = Vec::new();
     for key in ctx.systems.keys() {
         let Ok(sys) = key.parse::<u64>() else {
             continue;
@@ -106,7 +115,8 @@ fn system_owners(gs: &Gamestate, ctx: &Ctx) -> Result<BTreeMap<u64, u64>> {
             let Some(base) = block_of(ctx.starbases.get(sb)?) else {
                 continue;
             };
-            if nomad_station(base.str("level")) {
+            let nomads = nomad_station(base.str("level"));
+            if nomads && !base.str("level").is_some_and(|l| l.contains("waystation")) {
                 continue;
             }
             let Some(station) = base.u64("station") else {
@@ -116,29 +126,41 @@ fn system_owners(gs: &Gamestate, ctx: &Ctx) -> Result<BTreeMap<u64, u64>> {
                 continue;
             };
             if let Some(o) = fleet_owner.get(&fleet) {
+                if nomads {
+                    let modules = (base.block("modules").into_iter())
+                        .flat_map(|m| m.fields.iter())
+                        .filter_map(|f| f.value.as_str().map(String::from))
+                        .collect();
+                    waystations.push(WaystationSite {
+                        system: sys,
+                        owner: *o,
+                        modules,
+                    });
+                    continue;
+                }
                 if guest_station(base.str("level")) {
                     guests.entry(sys).or_insert(*o);
                     continue;
                 }
-                out.insert(sys, *o);
-                break;
+                out.entry(sys).or_insert(*o);
             }
         }
     }
     for (sys, o) in guests {
         out.entry(sys).or_insert(o);
     }
-    Ok(out)
+    Ok((out, waystations))
 }
 
 #[cfg(test)]
 pub(super) fn owners_for_tests(gs: &Gamestate, ctx: &Ctx) -> Result<BTreeMap<u64, u64>> {
-    system_owners(gs, ctx)
+    Ok(system_owners(gs, ctx)?.0)
 }
 
 struct Lookups {
     deposit_type: BTreeMap<u64, String>,
     mega_types: BTreeMap<u64, Vec<String>>,
+    mega_modes: BTreeMap<u64, String>,
 }
 
 /// The bodies of one system, as the save records them.
@@ -209,6 +231,7 @@ fn system_bodies(
                 .block("megastructures")
                 .is_some_and(|b| !b.items_u64().is_empty()),
             mega_kinds: lk.mega_types.get(&pid).cloned().unwrap_or_default(),
+            overclock: lk.mega_modes.get(&pid).cloned(),
             system_owner,
             terraformed_by: p.u64("terraformed_by"),
             moon_of: p.u64("moon_of").map(PlanetId),
@@ -217,19 +240,21 @@ fn system_bodies(
     Ok(())
 }
 
-/// The bodies of every system the player holds, in system order, and those of every
-/// other system in the galaxy with its owner.
+/// The bodies of every system the player holds, in system order, those of every other system
+/// in the galaxy with its owner, and every nomad's waystations.
 pub fn bodies(
     gs: &Gamestate,
     ctx: &Ctx,
     country: u64,
     starbases: &[Starbase],
-) -> Result<(Vec<Body>, Vec<Body>)> {
+) -> Result<(Vec<Body>, Vec<Body>, Vec<WaystationSite>)> {
+    let (mega_types, mega_modes) = megastructure_types(gs)?;
     let lk = Lookups {
         deposit_type: deposit_types(gs, ctx)?,
-        mega_types: megastructure_types(gs)?,
+        mega_types,
+        mega_modes,
     };
-    let owners = system_owners(gs, ctx)?;
+    let (owners, waystations) = system_owners(gs, ctx)?;
     let mut systems: Vec<u64> = starbases
         .iter()
         .filter(|s| !nomad_station(s.level.as_deref()))
@@ -254,7 +279,7 @@ pub fn bodies(
     for sys in others {
         system_bodies(ctx, &lk, sys, country, owners.get(&sys).copied(), &mut rest)?;
     }
-    Ok((out, rest))
+    Ok((out, rest, waystations))
 }
 
 /// `megastructures.<id>.upgrade` and `.overclock_type` for the player's megastructures.

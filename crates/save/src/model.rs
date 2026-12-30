@@ -48,6 +48,10 @@ pub struct Snapshot {
     /// The bodies of every other system in the galaxy, with their system's owner.
     #[serde(default, skip_serializing)]
     pub galaxy_bodies: Vec<Body>,
+    /// Every nomad's waystations. In the space of an empire without a Wayline Pact, some of
+    /// their modules take a share of what its stations make.
+    #[serde(default, skip_serializing)]
+    pub waystation_sites: Vec<WaystationSite>,
     /// Galaxy settings chosen at game setup (`galaxy` block): key → value as written.
     pub galaxy: Vec<(String, String)>,
     /// Upgrade and smelting-mode state of the player's megastructures, by id.
@@ -116,6 +120,12 @@ pub struct Situation {
     /// `stage`: which of its stages it is in, counted from 0. A missing one is 0.
     pub stage: usize,
     pub approach: Option<String>,
+    /// `progress`, and the `end` of its last stage (`stage_durations`). For a nomad's Operational
+    /// Reserves these are what is stored and what fits.
+    #[serde(default)]
+    pub progress: f64,
+    #[serde(default)]
+    pub size: Option<f64>,
 }
 
 /// The ideology an empire has adopted (`ideologies.ideologies.<id>` with the empire in
@@ -155,12 +165,23 @@ pub struct Body {
     /// Types of the megastructures on it (`megastructures.<id>.type`).
     #[serde(default)]
     pub mega_kinds: Vec<String>,
+    /// The process an Arc Furnace on it runs (`megastructures.<id>.overclock_type`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overclock: Option<String>,
     /// Owner of its system (`sectors.<id>.owner`); None when unclaimed.
     #[serde(default)]
     pub system_owner: Option<u64>,
     /// `terraformed_by`: the country that terraformed it.
     pub terraformed_by: Option<u64>,
     pub moon_of: Option<PlanetId>,
+}
+
+/// A nomad's waystation: where it stands, whose it is and its modules.
+#[derive(Debug, Clone, Serialize)]
+pub struct WaystationSite {
+    pub system: u64,
+    pub owner: u64,
+    pub modules: Vec<String>,
 }
 
 /// `megastructures.<id>.upgrade` and `.overclock_type`.
@@ -465,6 +486,10 @@ pub struct Starbase {
     /// The wayline a waystation is on (`waystation_networks.<id>.waystations` lists it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<u64>,
+    /// A waystation's star (`galactic_object.<id>.star_class`): an observatory there is worth
+    /// more at some.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub star_class: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -643,4 +668,18 @@ pub struct MarketPrices {
     pub galactic_traded: Vec<bool>,
     /// `market.internal_market_fluctuations` entry of the player: resource → change.
     pub internal: BTreeMap<String, f64>,
+    /// `market.monthly_trades` of the player. The budget the save keeps leaves them out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub monthly: Vec<MonthlyTrade>,
+}
+
+/// A trade the market repeats every month.
+#[derive(Debug, Clone, Serialize)]
+pub struct MonthlyTrade {
+    pub resource: String,
+    pub amount: f64,
+    /// Bought, not sold.
+    pub buys: bool,
+    /// The price per unit it stops at (`price`); None when it is made at any price.
+    pub limit: Option<f64>,
 }

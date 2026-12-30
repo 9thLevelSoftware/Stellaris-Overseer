@@ -139,10 +139,11 @@
       lbl: 'Research jobs filled', short: `${num(open)} positions empty`, act: 'colonies',
       why: `${num(open)} of the ${num(fill + open)} researcher positions on your colonies stand empty: there aren't enough workers for them. Each empty position is research you have the building for but don't get.`});
     const cg = (ec.resources || []).find(r => r.key === 'consumer_goods');
-    if (cg && cg.net < 0) {
-      const mo = cg.stockpile / -cg.net;
-      if (mo < 240) out.push({lv: mo < 60 ? 'bad' : 'warn', k: 'cg', big: ym(mo), lbl: 'Until consumer goods run out', short: `${num(cg.net, 1)} a month`, act: 'res:consumer_goods',
-        why: `Consumer goods ${num(cg.net, 1)} a month with ${num(cg.stockpile)} stored. Once they run out, research jobs produce a third less at once, and up to three quarters less while the shortage lasts.`});
+    const cgNet = cg ? cg.net + (cg.gathers || 0) : 0;
+    if (cgNet < 0) {
+      const mo = cg.stockpile / -cgNet;
+      if (mo < 240) out.push({lv: mo < 60 ? 'bad' : 'warn', k: 'cg', big: ym(mo), lbl: 'Until consumer goods run out', short: `${num(cgNet, 1)} a month`, act: 'res:consumer_goods',
+        why: `Consumer goods ${num(cgNet, 1)} a month with ${num(cg.stockpile)} stored. Once they run out, research jobs produce a third less at once, and up to three quarters less while the shortage lasts.`});
     }
     for (const [name, a, v] of rs.speed_sources || []) if (v < 0) out.push({lv: 'warn', k: 'neg', big: `${Math.round(v * 100)}%`, lbl: String(name), short: a === 'all' ? 'all research' : `${a} research`,
       why: `${name} slows ${a === 'all' ? 'all research' : a + ' research'} by ${Math.round(-v * 100)}%.`});
@@ -250,8 +251,15 @@
   function war(st) {
     const wc = st.war_chest, ec = st.report.economy || {};
     if (!wc || !st.report.fleets) return null;
-    const res = k => (ec.resources || []).find(r => r.key === k) || {stockpile: 0, net: 0};
-    const trade = res('trade'), energy = res('energy'), alloys = res('alloys'), infl = res('influence'), cg = res('consumer_goods');
+    const nomad = st.report.header.nomadic;
+    // a nomad's waystations: about what they gather a month counts as income here, as if ships
+    // brought all of it in
+    const res = k => {
+      const r = (ec.resources || []).find(r => r.key === k);
+      return !r ? {stockpile: 0, net: 0} : r.gathers ? {...r, net: r.net + r.gathers} : r;
+    };
+    const pool = nomad && (ec.resources || []).some(r => r.key === 'operational_reserves');
+    const trade = res('trade'), energy = res(pool ? 'operational_reserves' : 'energy'), alloys = res('alloys'), infl = res('influence'), cg = res('consumer_goods');
     const nowLog = wc.logistics_now || 0, warLog = wc.logistics_war || 0, tWar = trade.net + nowLog - warLog;
     const navy = (wc.navy_cost || {}).alloys || 0, rc = (wc.navy_cost || {}).rare_crystals || 0;
     const cl = wc.claim || {}, claim = cl.near || 0, claimWar = claim * (cl.war_mult || 1);
@@ -264,13 +272,13 @@
       why: `Ships pay trade for logistics by where they are: nothing docked at your upgraded starbases, half in your space, full rate away, double in enemy space. Your warfleets pay ${num(nowLog)} a month now and ${num(warLog)} with all of them in enemy space. If trade runs out, every pop works 25% less and empire size doubles, so techs and traditions cost far more.`};
     const er = runway(energy.stockpile, energy.net);
     L.en = {lv: energy.net >= 0 ? 'ok' : er > 60 ? 'tight' : 'short',
-      why: 'Energy upkeep doesn\'t rise because you are at war. It rises with every ship you add, and for all ships once you pass naval capacity. If energy runs out, your ships deal 20% less damage and move 20% slower, up to 80% while it lasts.'};
+      why: pool ? `Your energy and minerals together. War doesn't raise their upkeep by itself: every ship you add does, and all ships do once you pass naval capacity. When the reserves run low, your ships fight a quarter worse; when they are critical, half as well, and research and alloys drop by three quarters.`
+        : 'Energy upkeep doesn\'t rise because you are at war. It rises with every ship you add, and for all ships once you pass naval capacity. If energy runs out, your ships deal 20% less damage and move 20% slower, up to 80% while it lasts.'};
     const cover = navy ? alloys.stockpile / navy : null;
     L.al = {lv: alloys.net < 0 ? 'short' : cover == null ? 'ok' : cover >= 0.5 ? 'ok' : cover >= 0.25 ? 'tight' : 'short', cover,
       why: navy ? `Rebuilding every warship you have costs ${num(navy)} alloys${rc ? ` and ${num(rc)} rare crystals` : ''} (each design's sections and parts, with your ship cost discounts). You have ${num(alloys.stockpile)} stored and make ${sgn(alloys.net)} a month. If alloys run out, pops work less and ships and starbases cost more energy, and from the second stage your ships lose a third of their armor and fire rate.`
         : 'You have no warships to lose.'};
     // nomads can't claim systems, so influence isn't a cost of their wars
-    const nomad = st.report.header.nomadic;
     const nNow = claim > 0 ? Math.floor(infl.stockpile / claim) : 0, nWar = claimWar > 0 ? Math.floor(infl.stockpile / claimWar) : 0;
     const srcs = (cl.sources || []).filter(x => x[1]);
     L.cl = {lv: nNow >= 2 ? 'ok' : nNow >= 1 ? 'tight' : 'short',
@@ -286,7 +294,7 @@
     const verdict = [L.log, L.en, L.al].some(l => l.lv === 'short') ? 'no' : Object.values(L).some(l => l.lv !== 'ok') ? 'but' : 'yes';
     const you = st.report.empires && st.report.empires.you;
     const wars = (st.report.empires && st.report.empires.wars || []).filter(w => you && [...w.attackers, ...w.defenders].some(x => x.id === you.id));
-    return {L, verdict, nowLog, warLog, trade, energy, tWar, navy, alloys, infl, cg, claim, nNow, nWar, free, nvMax, nvUsed, wars};
+    return {L, pool, verdict, nowLog, warLog, trade, energy, tWar, navy, alloys, infl, cg, claim, nNow, nWar, free, nvMax, nvUsed, wars};
   }
 
   // ---------------------------------------------------------------- military: the ledger at the top of the side column
@@ -298,13 +306,13 @@
   function chest(w) {
     const rows = [
       {k: 'log', icon: 'trade', name: 'Trade', now: w.trade.net, war: w.tWar, stock: w.trade.stockpile, note: `your fleets cost ${num(w.nowLog)} now, ${num(w.warLog)} at war`},
-      {k: 'en', icon: 'energy', name: 'Energy', now: w.energy.net, war: w.energy.net, stock: w.energy.stockpile, note: 'war adds no energy upkeep'},
+      {k: 'en', icon: w.pool ? 'operational_reserves' : 'energy', name: w.pool ? 'Operational Reserves' : 'Energy', now: w.energy.net, war: w.energy.net, stock: w.energy.stockpile, note: w.pool ? 'war adds no upkeep to them' : 'war adds no energy upkeep'},
       {k: 'al', icon: 'alloys', name: 'Alloys', now: w.alloys.net, war: w.alloys.net, stock: w.alloys.stockpile,
         note: !w.navy ? 'no warships to lose' : w.L.al.cover < 1 ? `stored alloys rebuild ${Math.round(w.L.al.cover * 100)}% of your navy` : `stored alloys rebuild your navy ${w.L.al.cover.toFixed(1)} times`},
       {k: 'cl', icon: 'influence', name: 'Influence', now: w.infl.net, war: w.infl.net, stock: w.infl.stockpile, note: `pays for ${w.nNow} claim${w.nNow === 1 ? '' : 's'} now, ${w.nWar} in a war you start`}];
     if (!w.L.cl) rows.pop();
     if (w.L.hf) rows.push({k: 'hf', icon: 'consumer_goods', name: 'Consumer goods', now: w.cg.net, war: w.cg.net, stock: w.cg.stockpile, note: 'when they run out, happiness and research drop'});
-    rows.forEach(r => { r.lv = w.L[r.k].lv; r.run = r.war >= 0 ? null : r.stock / -r.war; r.d = r.war - r.now; });
+    rows.forEach(r => { r.way = {log: w.trade, en: w.energy, al: w.alloys, cl: w.infl, hf: w.cg}[r.k].gathers; r.lv = w.L[r.k].lv; r.run = r.war >= 0 ? null : r.stock / -r.war; r.d = r.war - r.now; });
     return rows;
   }
   const lastTxt = r => (r.run == null ? "WON'T RUN OUT" : r.run > SPAN ? 'OVER 10 YR' : r.run > 0 ? 'OUT IN ' + TT.timeShort(r.run).toUpperCase() : 'OUT NOW');
@@ -314,6 +322,7 @@
   // the card on each resource: the month now and at war, what is stored, then the game's rule
   function wTip(w, r) {
     let h = `<b>${esc(r.name)} ${lvStamp(r.lv)}</b>${tqh('A month')}${tq('Now', sgn(r.now), '')}${tq('At war', sgn(r.war), r.d ? `${sgn(r.d)} with every warfleet in enemy space` : 'no change at war', 'me')}`;
+    if (r.way) h += tq('Waystations', sgn(r.way), 'about what they gather, counted in above');
     h += tq('Stored', num(r.stock), lastLong(r));
     if (r.k === 'al' && w.navy) h += tq('Rebuild navy', num(w.navy), `${w.alloys.net > 0 ? `income alone rebuilds it in ${ym(w.navy / w.alloys.net)}` : ''}`);
     if (r.k === 'cl') h += tq('Claims', `${w.nNow} → ${w.nWar}`, `about ${num(w.claim)} influence each, double in a war you start`);
@@ -328,7 +337,7 @@
     const atWar = w.wars.length ? `<div class="pc-note">You are at war now (${w.wars.map(x => esc(x.name)).join(', ')}): these are what the rest of it costs.</div>` : '';
     return `<section class="box pc-wx">${H.ttl('War chest', `<span class="stamp mini ${WV[w.verdict][1]}">${WV[w.verdict][0]}</span>`)}${atWar}
       <div class="pc-lgr pc-lgh"><span></span><span></span><span>NOW<small>A MONTH</small></span><span>AT WAR<small>A MONTH</small></span><span>LASTS AT WAR<small class="ax"><i>0</i><i>10 YR</i></small></span><span></span></div>
-      ${rows.map(row).join('')}
+      ${rows.map(row).join('')}${rows.some(r => r.way) ? '<div class="pc-note">Counts in about what your waystations gather, as if ships brought all of it in.</div>' : ''}
       <div class="pc-lgr pc-lgf ${nv.lv}"${tipAt(nvTip(w))}><span class="pc-nvi">${H.g('display')}</span><span class="nm">Naval capacity<small>${esc(nv.note)}</small></span><span class="v w sp">${num(w.nvUsed)}<small>OF ${num(w.nvMax)}</small></span><span class="pc-lgl">${H.bar(w.nvUsed / Math.max(w.nvMax, 1), nv.lv === 'short' ? 'hot' : '')}<em>${num(Math.max(0, w.free))} FREE</em></span>${lvStamp(nv.lv)}</div>
     </section>`;
   }

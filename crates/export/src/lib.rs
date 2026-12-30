@@ -2,7 +2,9 @@
 
 pub mod config;
 pub mod empires;
+pub mod gather;
 pub mod intel;
+pub mod monthly;
 pub mod sizes;
 pub use stellaris_techtree::mods;
 pub mod markdown;

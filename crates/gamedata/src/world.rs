@@ -39,10 +39,25 @@ pub struct WorldDefs {
     /// in its system (`collected_system_resources`): resource → what it takes.
     #[serde(default)]
     pub station_collects: BTreeMap<String, BTreeMap<String, Cond>>,
+    /// What those modules add on their own (`starbase_collected_system_<resource>_add`): food
+    /// from hydroponics, research from an observatory.
+    #[serde(default)]
+    pub station_adds: BTreeMap<String, Vec<StationAdd>>,
+    /// What those modules take off the stations around them (`station_*_produces_mult`) while
+    /// the owner of the space shares no wayline with the nomad.
+    #[serde(default)]
+    pub station_cuts: BTreeMap<String, Vec<(String, f64)>>,
+    /// `common/script_values/starbase_observatory_*`: how much a star is worth to an observatory.
+    #[serde(default)]
+    pub star_values: BTreeMap<String, StarValue>,
     /// `common/ship_sizes/starbase_waystation_<level>`: how much more or less a waystation of
     /// that level collects (`starbase_collected_system_resources_mult`).
     #[serde(default)]
     pub waystation_mult: BTreeMap<u32, f64>,
+    /// `common/strategic_resources`: the trade a colony pays a month for each unit it uses more of
+    /// than it makes (`deficit_trade_conversion_mult`).
+    #[serde(default)]
+    pub deficit_trade: BTreeMap<String, f64>,
     /// `*_limit_add` modifiers of civics and origins (megastructure caps).
     #[serde(default)]
     pub civic_limits: BTreeMap<String, Vec<(String, f64)>>,
@@ -89,6 +104,26 @@ pub struct WorldDefs {
     /// empire that uses bio ships (`country_uses_bio_ships`).
     #[serde(default)]
     pub ship_size_bio: std::collections::BTreeSet<String>,
+}
+
+/// `starbase_collected_system_<resource>_add` in a module's `station_modifier` or
+/// `triggered_station_modifier`.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct StationAdd {
+    pub resource: String,
+    pub amount: f64,
+    /// `potential`: when it counts.
+    pub when: Option<Cond>,
+    /// `mult`: what the amount is multiplied by (`value:starbase_observatory_...`).
+    pub per: Option<String>,
+}
+
+/// A script value of the form base + Σ (add while a condition holds), times another value.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct StarValue {
+    pub base: f64,
+    pub adds: Vec<(Cond, f64)>,
+    pub mult: Option<String>,
 }
 
 /// One `common/country_types` entry, as far as the map needs it.
@@ -429,6 +464,9 @@ impl WorldDefs {
                         .and_then(|n| n.as_str())
                         .and_then(|x| local.number(x))
                 };
+                if let Some(v) = num("deficit_trade_conversion_mult") {
+                    w.deficit_trade.insert(key.to_string(), -v);
+                }
                 if let (Some(p), Some(a)) = (num("market_price"), num("market_amount")) {
                     if p > 0.0 && a > 0.0 {
                         w.market_value.insert(key.to_string(), p / a);
@@ -453,7 +491,26 @@ impl WorldDefs {
             }
         }
         for (_, doc) in load_dir(&common.join("starbase_modules"), warnings) {
+            let local = vars.with_local(&doc);
             for (key, b) in definitions(&doc) {
+                let adds = station_adds(b, &local);
+                if !adds.is_empty() {
+                    w.station_adds.insert(key.to_string(), adds);
+                }
+                let cuts: Vec<(String, f64)> = (b.get_all("triggered_system_modifier"))
+                    .filter_map(|n| n.as_block())
+                    .filter(|m| {
+                        (m.block("potential")).is_some_and(|p| {
+                            Cond::from_block(p)
+                                .render()
+                                .contains("NOT { benefits_from_waystation_network")
+                        })
+                    })
+                    .flat_map(|m| numbers(m, &local))
+                    .collect();
+                if !cuts.is_empty() {
+                    w.station_cuts.insert(key.to_string(), cuts);
+                }
                 let Some(c) = b.block("collected_system_resources") else {
                     continue;
                 };
@@ -461,6 +518,14 @@ impl WorldDefs {
                     .filter_map(|f| Some((f.key.clone(), Cond::from_block(f.value.as_block()?))))
                     .collect();
                 w.station_collects.insert(key.to_string(), takes);
+            }
+        }
+        for (_, doc) in load_dir(&common.join("script_values"), warnings) {
+            let local = vars.with_local(&doc);
+            for (key, b) in definitions(&doc) {
+                if key.starts_with("starbase_observatory_") {
+                    w.star_values.insert(key.to_string(), star_value(b, &local));
+                }
             }
         }
         for (_, doc) in load_dir(&common.join("megastructure_overclock_types"), warnings) {
@@ -945,6 +1010,54 @@ fn numbers(b: &Block, local: &ScriptVars) -> Vec<(String, f64)> {
                 .map(|v| (f.key.clone(), v))
         })
         .collect()
+}
+
+/// What a starbase module adds by itself to what the station collects.
+fn station_adds(b: &Block, local: &ScriptVars) -> Vec<StationAdd> {
+    let mut out = Vec::new();
+    for f in b
+        .fields
+        .iter()
+        .filter(|f| f.key == "station_modifier" || f.key == "triggered_station_modifier")
+    {
+        let Some(m) = f.value.as_block() else {
+            continue;
+        };
+        for (k, amount) in numbers(m, local) {
+            let resource =
+                (k.strip_prefix("starbase_collected_system_")).and_then(|r| r.strip_suffix("_add"));
+            // `resources_add` is an efficiency for everything, not a resource
+            if let Some(r) = resource.filter(|r| *r != "resources") {
+                out.push(StationAdd {
+                    resource: r.to_string(),
+                    amount,
+                    when: m.block("potential").map(Cond::from_block),
+                    per: m.string("mult"),
+                });
+            }
+        }
+    }
+    out
+}
+
+fn star_value(b: &Block, local: &ScriptVars) -> StarValue {
+    let num = |b: &Block, k: &str| {
+        (b.get(k))
+            .and_then(|n| n.as_str())
+            .and_then(|x| local.number(x))
+    };
+    StarValue {
+        base: num(b, "base").unwrap_or(0.0),
+        adds: (b.get_all("modifier"))
+            .filter_map(|n| n.as_block())
+            .filter_map(|m| {
+                let mut c = m.clone();
+                c.fields.retain(|f| f.key != "add");
+                Some((Cond::from_block(&c), num(m, "add")?))
+            })
+            .collect(),
+        mult: (b.string("mult")).map(|v| v.trim_start_matches("value:").to_string()),
+    }
 }
 
 /// Three-valued check of a game condition: Some(true/false) when every

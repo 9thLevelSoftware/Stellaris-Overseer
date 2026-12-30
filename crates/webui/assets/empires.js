@@ -234,7 +234,7 @@
           : `<div class="ro key"><b>${lockV(c, 'rel')}</b><span>Fleet power</span></div>`}
         ${ratio != null ? `<div class="ro"><b class="${ratio > 1 ? 'hot' : ''}">${esc(ratio >= 1 ? ratioText(c.power || 0, you.power || 0) : ratioText(c.power || 0, you.power || 0))}</b><span>${ratio >= 1 ? 'Stronger than you' : 'Compared with you'}</span><div class="vsb"><i style="width:${Math.min(100, ratio / (1 + ratio) * 100).toFixed(1)}%"></i></div></div>` : ''}
         <div class="ro"><b>${lock('ships', c.warships)}</b><span>${sees(c, 'ships') ? `Warships · ${c.warfleets} fleets` : 'Warships'}</span></div>
-        <div class="ro" title="Starbases and defence platforms"><b>${lock('bases', pw(c.station_power))}</b><span>Station power</span></div>
+        ${c.nomadic ? '' : `<div class="ro" title="Starbases and defence platforms"><b>${lock('bases', pw(c.station_power))}</b><span>Station power</span></div>`}
         <div class="ro"><b>${lock('cols', `${c.colonies}${c.controlled > c.colonies ? `<small>+${c.controlled - c.colonies} held</small>` : ''}`)}</b><span>Colonies</span></div>
         <div class="ro"><b>${lock('pops', c.pops == null ? H.na() : A.short(c.pops))}</b><span>Pops</span></div>
         <div class="ro"><b>${lock('size', c.empire_size == null ? H.na() : A.num(c.empire_size, 0))}</b><span>Empire size</span></div>
@@ -305,7 +305,7 @@
     const keys = [...new Set([...c.stock.map(x => x.key), ...c.net.map(x => x.key)])];
     const stock = new Map(c.stock.map(x => [x.key, x]));
     return `<section class="box eres">${H.ttl('Resources', 'STOCK · A MONTH')}
-      ${keys.length ? `<div class="hd"><span></span><span>RESOURCE</span><span>STOCK</span><span>A MONTH</span></div>${keys.map(k => { const s = stock.get(k), n = net.get(k), nm = (s || n).name; return `<div class="row">${resIcon(k === 'research' ? 'physics_research' : k)}<span class="nm">${esc(nm)}</span><span class="v b1">${s ? A.short(s.amount) : k === 'research' ? '' : H.na()}</span><span class="v">${n ? H.sg(n.amount) : H.na()}</span></div>`; }).join('')}`
+      ${keys.length ? `<div class="hd"><span></span><span>RESOURCE</span><span>STOCK</span><span>A MONTH</span></div>${keys.map(k => { const s = stock.get(k), n = net.get(k), nm = (s || n).name; return `<div class="row">${resIcon(k === 'research' ? 'physics_research' : k)}<span class="nm">${esc(nm)}</span><span class="v b1">${s ? A.short(s.amount) : k === 'research' ? '' : c.nomadic && (k === 'energy' || k === 'minerals') ? '<span class="dim" title="Kept in its Operational Reserves">·</span>' : H.na()}</span><span class="v">${n ? H.sg(n.amount) : H.na()}</span></div>`; }).join('')}`
         : '<div class="empty">This kind of country keeps no stockpile</div>'}
     </section>`;
   }

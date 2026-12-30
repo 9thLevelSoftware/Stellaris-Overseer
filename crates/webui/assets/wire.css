@@ -552,6 +552,10 @@ body[data-status=load] .press{height:6px;background:repeating-linear-gradient(-4
 /* the two figure columns are as wide as in the rows, so STOCK stands over its numbers */
 .ledger .hd{grid-template-columns:22px minmax(0,1fr) 74px 82px}
 .ledger .hd span:nth-child(n+3){text-align:right}
+/* a nomad's: one more column, what the waystations gather */
+.ledger.ways .row{grid-template-columns:22px minmax(0,1fr) 7ch 9ch 9ch;gap:10px}
+.ledger.ways .hd{grid-template-columns:22px minmax(0,1fr) 7ch 9ch 9ch;gap:10px;letter-spacing:.06em}
+.ledger .gat{font-size:13px;text-align:right;color:var(--ink2)}
 
 /* research now */
 .rn{display:flex;flex-direction:column;gap:6px}
@@ -1941,3 +1945,6 @@ html[data-paper=blackout] :is(.ear-c:hover,.ear-c[data-on],.menu a.on .c,.chipb.
 .sbt .wst{display:flex;flex-wrap:wrap;gap:3px 12px}
 .sbt .wst i{display:inline-flex;align-items:center;gap:4px;font:400 13px/1.2 var(--mono);font-style:normal;color:var(--ink2)}
 .sbt .wst.full i{color:var(--ink);font-weight:700}
+.way .bars .row{grid-template-columns:minmax(0,15ch) minmax(30px,1fr) 8ch 7ch}
+.way .bars .row.hd{padding-bottom:0;border-bottom:0;font:600 10.5px/1.2 var(--semi);letter-spacing:.04em;white-space:nowrap;color:var(--ink3)}
+.way .bars .row.hd span{text-align:right}

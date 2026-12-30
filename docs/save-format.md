@@ -231,6 +231,14 @@ Angetenar finished, `income.orbital_mining_deposits.energy` went from 227.65
 `deposits= { 16782972 }` (`deposit.16782972 = { type="d_energy_8" deposit_holder= { type=0 id=2830 } }`).
 Megastructure **upkeep** does have its own line: `expenses.megastructures`.
 
+An empire's station bonus isn't in the save either, but every empire's income shows it:
+(`orbital_mining_deposits` or `orbital_research_deposits` − what the bodies' own bonuses add)
+÷ the deposits, minus 1. Count the bodies the empire **controls**
+(`planets.planet.<id>.controller`), not those in its space: in a war the income has the
+stations it occupies in it. Done that way it is one figure for all resources (+75% for all
+seven in a 2303 save, where counting by space gave 113% to 302%), but for bonuses that
+only one resource gets.
+
 ### country.&lt;id&gt;.active_policies and edicts
 
 ```
@@ -742,18 +750,54 @@ save with two AI nomads in it, and two 4.6.2 multiplayer saves of one campaign,
 | `country.<id>.waystation_networks_manager.connected_countries` | The empires its waylines count for: itself and those it has a Wayline Pact with. |
 | `waystation_networks.<id>.waystations` | StarbaseIds joined into one wayline. A megastructure nomads can build needs a waystation joined to one of level 2 or more (a Wayport). |
 
-A waystation's modules decide what it collects
-(`common/starbase_modules`, `collected_system_resources`), from every
-deposit in the system, whoever else has a mining station on it. A month brings in
-the deposit × (1 + its level's `starbase_collected_system_resources_mult`
-(`common/ship_sizes/00_waystations.txt`) + the empire's own
-`starbase_collected_system_resources_mult` and `..._<resource>_mult` + the body's
-station bonuses − 0.25 in the space of an empire without a Wayline Pact).
-Checked on nine waystations that had been filling up for years: the amounts
-held of different resources come to the same number of months within 1% where
-no bonus had changed (energy 181.1 and nanites 180.8 at one, rare crystals
-180.6 at another). Nothing a nomad owns pays its deposit straight into the
-monthly income: three nomads with a dozen furnaces and swarms book none.
+**What a waystation gathers a month** is in no field; it follows from the rules:
+
+1. *What the stations make.* Every body with a mining or research station
+   (`planets.planet.<id>.shipclass_orbital_station`, whoever owns it) makes its
+   deposit × (1 + the bonus of the empire that controls the body + the body's own
+   (`station_*_produces_mult` of its modifiers: +1 at a stage 4 Arc Furnace) − 0.25
+   in the space of an empire without a Wayline Pact). Bodies without a station make
+   nothing. This is the figure the game shows under the system's name.
+2. *What the modules take.* `collected_system_resources` of each module
+   (`common/starbase_modules`) lists the resources, and its
+   `starbase_collected_system_<resource>_add` what it makes itself (hydroponics 10
+   food; an observatory by its star, `common/script_values/08_script_values_nomads.txt`).
+3. *Collection Efficiency.* The sum of both × (1 + the level's
+   `starbase_collected_system_resources_mult` (`common/ship_sizes/00_waystations.txt`)
+   + the empire's `starbase_collected_system_resources_mult` and `..._<resource>_mult`).
+
+The −0.25 comes from the modules' `triggered_system_modifier`, for the resources
+that module collects, and is off for whoever `benefits_from_waystation_network`: a
+Wayline Pact, a shared federation, or a subject. It lowers what the owner of the
+space earns as well.
+
+Checked against the game's own tooltips (2376.10.16, `198` alloys under a system's
+name and `+401` in its waystation) and nine waystations that had filled up for years:
+hydroponics and observatories, which nobody else's bonus touches, date each stock, and
+the other resources come to the same number of months (95.2 energy, 96.1 rare crystals
+and 96.6 physics at one; 83 to 87 for all five at another). Trade, which has no cut,
+fits without it where everything else fits with it. Not counted: what Nebula
+Refineries, observatories and trader offices add to a whole wayline, which reaches only
+empires with a pact.
+
+None of it is in the budget: three nomads with a dozen furnaces and swarms book none.
+Ships do bring it in: over the 12 years between the two saves energy, minerals, motes,
+gases, crystals and dark matter grew by about the monthly balance plus what the
+waystations gather.
+
+**Operational Reserves.** A nomad's energy and minerals sit in one store, one for one.
+The game keeps it as the situation `situation_nomad_economy`
+(`situations.situations.<id>`): `progress` is what is stored, the last
+`stage_durations[].end` what fits, `stage` 0 to 3 Critical, Low, Medium and High. The
+`energy` and `minerals` in `standard_economy_module.resources` run on far past that and
+mean nothing.
+
+**An arkship's figures.** The game's tooltip for the capital adds the empire's base
+income (`budget.*.income.country_base`), and each colony pays trade for what it uses
+more of than it makes: `deficit_trade_conversion_mult` of each resource
+(`common/strategic_resources`; 0.125 for energy, 0.25 for consumer goods, 0.5 for
+alloys). Neither is in `colony.<id>.profits`; the budget has the sum of the second as
+`planet_resource_deficit` (1,103.06 in one save, and 1,103.06 by the rates).
 
 Research a ship picks up goes into `standard_economy_module.resources` and from
 there into the tech, without the research speed bonus: 4607.33 × 1.97 + 269.41
@@ -1533,6 +1577,7 @@ brief say so.
 | `market.id`, `market.galactic_market_access` | Country ids, and at the same place 1 when that country can trade on the galactic market. |
 | `market.internal_market_fluctuations` | Repeated `country = <id>` then `resources = { <resource> = <change> }`: each empire's internal market. |
 | `market.enabled` | `yes` once the galactic market is founded. |
+| `market.monthly_trades[]` | Everyone's monthly trades: `trade_data={ trade_type=market_buy resource="consumer_goods" country=1 }`, `amount`, and `price`, the price per unit it stops at (0 for any). **No budget line has them**: the game's top bar does. A purchase costs amount × price × (1 + fee), a sale brings amount × price × (1 − fee); the fee is `MARKET_TRADE_FEE_BASE` (0.3) + your `country_trade_fee`, at least `MARKET_TRADE_FEE_MIN` (0.05). Two saves of one campaign confirm it: buying 2,500 consumer goods a month against a balance of −2,306 to −2,469, the stock grew by 66 a month. |
 
 ## Who would fight a war (game files and save)
 

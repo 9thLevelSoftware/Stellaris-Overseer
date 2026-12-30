@@ -34,6 +34,8 @@ fn a_situations_stage_and_approach_count() {
                 kind: "situation_nomad_economy".into(),
                 stage,
                 approach: Some("situation_nomad_economy_full_spending".into()),
+                progress: 141_000.0,
+                size: Some(141_000.0),
             }]
         }
     };
@@ -169,6 +171,8 @@ fn issue_6_gains_what_the_save_says() {
         kind: "situation_nomad_economy".into(),
         stage: 3,
         approach: None,
+        progress: 0.0,
+        size: None,
     }];
     s.crisis_levels = vec!["crisis_force_of_will_level_3".into()];
     let gained = speed(&s) - before;

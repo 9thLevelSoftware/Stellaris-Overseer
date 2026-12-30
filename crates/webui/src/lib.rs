@@ -533,7 +533,7 @@ fn loader(app: Arc<App>) {
 fn build(cfg: &ResolvedConfig, info: &SaveFileInfo, country: Option<u64>) -> Result<Bundle> {
     let save = load_save(&info.path).with_context(|| format!("loading {}", info.path.display()))?;
     let players = stellaris_save::extract::list_players(&save.gamestate)?;
-    let (snap, note) = match country {
+    let (mut snap, note) = match country {
         Some(c) => match stellaris_save::snapshot(&save, Some(c)) {
             Ok(s) => (s, None),
             Err(e) => (
@@ -559,6 +559,7 @@ fn build(cfg: &ResolvedConfig, info: &SaveFileInfo, country: Option<u64>) -> Res
     stellaris_gamedata::mods::add_text(&mut game.loc, &cfg.mod_dirs(), &save.meta.mods);
     game.loc
         .name_ideology(snap.ideology.as_ref().map(|i| i.kind.as_str()));
+    stellaris_export::monthly::complete(&mut snap, &game);
     let export_cfg = ExportConfig::load_or_default(cfg.export_config.as_deref())?;
 
     // The views always get every section; copying follows export.toml.

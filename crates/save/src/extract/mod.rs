@@ -121,7 +121,8 @@ pub fn snapshot(save: &LoadedSave, player_override: Option<u64>) -> Result<Snaps
     fleets::waylines(gs, &mut fr.starbases)?;
     let megastructures = megastructures::owned(gs, &ctx, player.country.0)?;
     let megastructures_building = megastructures::being_built(&ctx, &country)?;
-    let (territory, galaxy_bodies) = territory::bodies(gs, &ctx, player.country.0, &fr.starbases)?;
+    let (territory, galaxy_bodies, waystation_sites) =
+        territory::bodies(gs, &ctx, player.country.0, &fr.starbases)?;
     let mega_ids: Vec<u64> = megastructures.iter().map(|m| m.id.0).collect();
     let megastructure_state = territory::megastructure_state(gs, &mega_ids)?;
     // `country.<id>.variables`: script counters such as dyson_swarm_counter
@@ -350,6 +351,7 @@ pub fn snapshot(save: &LoadedSave, player_override: Option<u64>) -> Result<Snaps
         starbases: fr.starbases,
         territory,
         galaxy_bodies,
+        waystation_sites,
         galaxy,
         megastructure_state,
         country_variables,
@@ -430,6 +432,36 @@ pub(crate) fn species_record(b: &Block) -> Species {
 /// `market`: the galactic market's price changes (one per resource, in
 /// `common/strategic_resources` order), whether the player can trade there, and
 /// the player's own internal market price changes (`resource = change`).
+/// `market.monthly_trades`: `{ trade_data={ trade_type=market_buy resource="..." country=1 }
+/// amount=10 price=0 id=1 }`, everyone's in one list.
+fn monthly_trades(
+    m: &stellaris_core::clausewitz::Block,
+    player: u64,
+) -> Vec<crate::model::MonthlyTrade> {
+    let list = m.block("monthly_trades");
+    (list.into_iter())
+        .flat_map(|b| b.items.iter())
+        .filter_map(|n| n.as_block())
+        .filter_map(|t| {
+            let d = t.block("trade_data")?;
+            if d.u64("country") != Some(player) {
+                return None;
+            }
+            let buys = match d.str("trade_type")? {
+                "market_buy" => true,
+                "market_sell" => false,
+                _ => return None,
+            };
+            Some(crate::model::MonthlyTrade {
+                resource: d.string("resource")?,
+                amount: t.f64("amount").filter(|a| *a > 0.0)?,
+                buys,
+                limit: t.f64("price").filter(|p| *p > 0.0),
+            })
+        })
+        .collect()
+}
+
 fn market_prices(gs: &crate::Gamestate, player: u64) -> Option<crate::model::MarketPrices> {
     let m = gs.parse_path(&["market"]).ok()??;
     let m = m.as_block()?;
@@ -469,5 +501,6 @@ fn market_prices(gs: &crate::Gamestate, player: u64) -> Option<crate::model::Mar
             .map(|v| *v > 0.0)
             .collect(),
         internal,
+        monthly: monthly_trades(m, player),
     })
 }

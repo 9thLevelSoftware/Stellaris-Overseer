@@ -153,6 +153,7 @@ pub fn mega_rows(cx: &Ctx, sx: &BTreeMap<u64, SystemInfo>) -> Vec<MegaRow> {
         if fam == "orbital_arc_furnace" {
             row.bodies = sx.get(&sys).map(|x| x.station_bodies);
         }
+        let running = ms.and_then(|x| x.site_running.get(&(fam.clone(), sys)));
         if let (Some(ladder), Some(st)) = (ladder, stage) {
             let cur = ladder.iter().find(|s| s.stage == st);
             row.ladder = ladder
@@ -165,9 +166,17 @@ pub fn mega_rows(cx: &Ctx, sx: &BTreeMap<u64, SystemInfo>) -> Vec<MegaRow> {
             if let Some(cur) = cur {
                 let mk = cx.value(&cur.makes);
                 let up = cx.value(&cur.upkeep);
-                row.makes = round1(&cur.makes);
-                row.upkeep = round1(&cur.upkeep);
-                row.net = Some(cur.net_value.round());
+                // what it makes today, in the process its owner runs; what it is worth is by the best
+                let now = running
+                    .and_then(|l| l.iter().find(|s| s.stage == st))
+                    .unwrap_or(cur);
+                row.makes = round1(&now.makes);
+                row.upkeep = round1(&now.upkeep);
+                row.net = Some(now.net_value.round());
+                let with = match &cur.process {
+                    Some(p) if now.process != cur.process => format!(" with {p}"),
+                    _ => String::new(),
+                };
                 let (v, why) = if cur.makes.values().all(|x| *x <= 0.0) {
                     (
                         "utility",
@@ -176,10 +185,10 @@ pub fn mega_rows(cx: &Ctx, sx: &BTreeMap<u64, SystemInfo>) -> Vec<MegaRow> {
                 } else if mk >= 1.5 * up {
                     (
                         "good",
-                        format!("Output worth {:.1}× its upkeep", mk / up.max(0.01)),
+                        format!("Output worth {:.1}× its upkeep{with}", mk / up.max(0.01)),
                     )
                 } else if mk >= up {
-                    ("ok", "Pays its way, just".to_string())
+                    ("ok", format!("Pays its way{with}, just"))
                 } else {
                     ("waste", "Costs more to run than it makes".to_string())
                 };

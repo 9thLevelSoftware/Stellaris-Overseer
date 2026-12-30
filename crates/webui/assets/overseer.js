@@ -95,15 +95,16 @@
     // ---- resources
     const ways = r.header.nomadic && e.waystations;
     for (const x of e.resources || []) {
-      if (RESEARCH.includes(x.key) || x.net == null || x.net >= 0) continue;
+      if (x.level && x.level.stage < 2) push(x.level.stage ? 'serious' : 'critical', `${x.name}: ${x.level.name}`, `${short(x.stockpile)} of ${short(x.capacity)} stored, ${signed(x.net)} a month. Your ships fight worse and stability drops until there is more energy or minerals`, 'res:' + x.key, x.level.stage);
+      if (RESEARCH.includes(x.key) || x.pooled || x.level || x.net == null || x.net >= 0) continue;
       const stock = x.stockpile || 0, act = 'res:' + x.key;
-      // what a nomad's waystations hand over isn't in the monthly figure, so the figure alone is no shortage
+      // what a nomad's waystations gather isn't in the monthly figure, so the figure alone is no shortage
       if (ways) {
-        const wait = ways.total[x.key] || 0, months = stock / -x.net;
-        if (months > 24) continue;
+        const wait = ways.total[x.key] || 0, all = x.net + (x.gathers || 0), months = stock / -all;
+        if (all >= 0 || months > 24) continue;
         const left = stock <= 0 ? 'nothing stored' : `${short(stock)} stored`;
-        if (wait >= 1) push(months <= 6 ? 'warning' : 'info', `${x.name}: collect the ${short(wait)} at your waystations`, `${signed(x.net)} a month without what they hand over, and ${left}`, act, months);
-        else push(stock <= 0 ? 'serious' : months <= 6 ? 'warning' : 'info', `${x.name}: ${signed(x.net)} a month, ${left}`, "None waits at your waystations. What ships bring in isn't in the save's monthly figure", act, months);
+        if (wait >= 1) push(months <= 6 ? 'warning' : 'info', `${x.name}: collect the ${short(wait)} at your waystations`, `${signed(all)} a month with about ${short(x.gathers || 0)} from them counted in, and ${left}`, act, months);
+        else push(stock <= 0 ? 'serious' : months <= 6 ? 'warning' : 'info', `${x.name}: ${signed(all)} a month, ${left}`, x.gathers ? `That counts in about ${short(x.gathers)} a month from your waystations` : 'Your waystations gather none of it', act, months);
         continue;
       }
       if (stock <= 0) { push('critical', `${x.name} shortage: ${signed(x.net)} a month, nothing stored`, 'An empty stockpile with negative income hits the whole empire until it is fixed', act, x.net); continue; }
@@ -130,7 +131,7 @@
     sec++;
     // ---- capacity
     if (e.naval_capacity_max != null && e.naval_capacity_used > e.naval_capacity_max) push('warning', `Over naval capacity: ${num(e.naval_capacity_used, 0)} of ${num(e.naval_capacity_max, 0)}`, 'Every ship over the cap raises fleet upkeep', 'view:military');
-    if (e.starbase_capacity_max != null && e.starbase_capacity_used > e.starbase_capacity_max) push('warning', `Over starbase capacity: ${num(e.starbase_capacity_used, 0)} of ${num(e.starbase_capacity_max, 0)}`, r.header.nomadic ? 'Waystations over the cap cost extra upkeep' : 'Upgraded starbases over the cap cost extra upkeep', 'view:military');
+    if (e.starbase_capacity_max != null && e.starbase_capacity_used > e.starbase_capacity_max) push('warning', `Over ${r.header.nomadic ? 'waystation' : 'starbase'} capacity: ${num(e.starbase_capacity_used, 0)} of ${num(e.starbase_capacity_max, 0)}`, r.header.nomadic ? 'Waystations over the cap cost extra upkeep' : 'Upgraded starbases over the cap cost extra upkeep', 'view:military');
     if (ways && ways.full) push('info', `${ways.full === ways.count ? 'All' : ways.full} of your ${ways.count} waystations ${ways.full === 1 ? 'is' : 'are'} full`, 'Whatever is full stops piling up until an arkship or logistic ship collects it', 'view:military');
 
     sec++;

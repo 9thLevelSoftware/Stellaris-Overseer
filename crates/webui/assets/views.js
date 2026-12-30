@@ -82,7 +82,7 @@
         <div class="ro"><b>${H.sh(e.total_pops != null ? e.total_pops : e.pops_sum_of_planets)}</b><span>Pops</span></div>
         ${outTile(r)}
         <div class="ro w"${nvTile(e)}><b>${cap(nvC, nvM)}</b><span>Naval capacity${e.naval ? ' ▸' : ''}</span>${nvM ? H.bar(nvC / nvM, nvC > nvM ? 'hot' : '') : ''}</div>
-        <div class="ro w"><b>${cap(sbC, sbM)}</b><span>Starbase capacity</span>${sbM ? H.bar(sbC / sbM, sbC > sbM ? 'hot' : '') : ''}</div>
+        <div class="ro w"><b>${cap(sbC, sbM)}</b><span>${h.nomadic ? 'Waystation' : 'Starbase'} capacity</span>${sbM ? H.bar(sbC / sbM, sbC > sbM ? 'hot' : '') : ''}</div>
       </div>
       ${r.galaxy ? `<button class="gsx" data-act="overlay:galaxy" title="Game setup (G)"><span>GAME SETUP</span><b>${esc(MF.galaxySummary(st) || '')}</b><i>▸</i></button>` : ''}
     </section>`);
@@ -99,9 +99,10 @@
 
     // ---- resources ledger
     const res = (e.resources || []).filter(x => !RESEARCH.includes(x.key) && (x.stockpile != null || x.net != null) && !MF.unusedRes(x));
-    out.push(`<section class="box res ledger">${H.ttl('Resources', '<a data-act="view:economy" href="#economy">ECONOMY ▸</a>')}
-      <div class="hd"><span></span><span>RESOURCE</span><span>STOCK</span><span>A MONTH</span></div>
-      ${res.map(x => `<div class="row ${x.net < 0 ? 'neg' : ''}" data-act="res:${esc(x.key)}" tabindex="0" role="button" title="${esc(`${x.name}\nStockpile ${A.num(x.stockpile)}\nIncome ${A.num(x.income)} · expenses ${A.num(x.expense)} a month\nNet ${A.signed(x.net, A.num)} (last month ${A.signed(x.net_last_month, A.num)})`)}">${resIcon(x.key, 'ico')}<span class="nm">${esc(x.name)}</span><span class="stk num">${H.sh(x.stockpile)}</span><span class="net num">${H.sg(x.net)}</span></div>`).join('') || '<div class="empty">No resources recorded</div>'}
+    const wayCol = h.nomadic && e.waystations;
+    out.push(`<section class="box res ledger${wayCol ? ' ways' : ''}">${H.ttl('Resources', '<a data-act="view:economy" href="#economy">ECONOMY ▸</a>')}
+      <div class="hd"><span></span><span>RESOURCE</span><span>STOCK</span><span>A MONTH</span>${wayCol ? '<span title="About what your waystations gather a month. It comes on top: a ship brings it in">GATHERED</span>' : ''}</div>
+      ${res.map(x => `<div class="row ${x.net + (x.gathers || 0) < 0 ? 'neg' : ''}" data-act="res:${esc(x.key)}" tabindex="0" role="button" title="${esc(`${x.name}\n${stkTxt(x)}\nIncome ${A.num(x.income)} · expenses ${A.num(x.expense)} a month\nNet ${A.signed(x.net, A.num)} (last month ${A.signed(x.net_last_month, A.num)})`)}">${resIcon(x.key, 'ico')}<span class="nm">${esc(x.name)}</span><span class="stk num">${stk(x)}</span><span class="net num">${H.sg(x.net)}</span>${wayCol ? `<span class="num gat">${x.gathers >= 0.05 ? '+' + A.short(x.gathers) : ''}</span>` : ''}</div>`).join('') || '<div class="empty">No resources recorded</div>'}
     </section>`);
 
     // ---- research now + military
@@ -143,20 +144,27 @@
   };
 
   // ======================================================================== ECONOMY
-  /* A nomad's waystations keep what they collect until a ship picks it up. The save's monthly
-     figures leave that out, as the game's own do right after loading, so it gets a box of its own. */
+  // a nomad's energy and minerals sit in one store, the Operational Reserves
+  const RESERVES = 'operational_reserves';
+  const at = (m, k) => (k === RESERVES ? (m.energy || 0) + (m.minerals || 0) : m[k] || 0);
+  const stk = x => x.pooled ? '<span class="dim" title="Kept in your Operational Reserves">·</span>' : H.sh(x.stockpile);
+  const stkTxt = x => x.pooled ? 'Kept in your Operational Reserves' : `Stockpile ${A.num(x.stockpile)}${x.capacity ? ` of ${A.num(x.capacity)}` : ''}${x.level ? ` (${x.level.name})` : ''}`;
+  /* What a nomad's waystations gather, and what they hold until a ship picks it up. The save's
+     monthly figures leave both out, as the game's own do, so they get a box of their own. */
   function waiting(e, k, x) {
     const w = e.waystations;
     if (!w) return '';
-    const rows = w.stations.filter(s => (s.stock[k] || 0) >= 0.5).sort((a, b) => b.stock[k] - a.stock[k]), tot = w.total[k] || 0;
-    const m = Math.max(1e-9, ...rows.map(s => s.stock[k]));
-    return `<section class="box way">${H.ttl('Waiting at your waystations', `<span title="${rows.length} of your ${w.count} waystations hold some">${A.short(tot)}</span>`)}
-      ${rows.length ? `<div class="bars">${rows.slice(0, 8).map(s => `<div class="row" title="${esc(s.system || '')}: ${A.num(s.stock[k], 0)} waiting"><span class="nm">${esc(s.system || '–')}</span>${H.bar(s.stock[k] / m)}<span class="v b1">${A.short(s.stock[k])}</span></div>`).join('')}${rows.length > 8 ? `<details class="cgrp" style="border:0"><summary><b>${rows.length - 8} MORE</b><span>${A.short(rows.slice(8).reduce((s, r) => s + r.stock[k], 0))}</span></summary>${rows.slice(8).map(s => `<div class="row"><span class="nm">${esc(s.system || '–')}</span>${H.bar(s.stock[k] / m)}<span class="v b1">${A.short(s.stock[k])}</span></div>`).join('')}</details>` : ''}</div>`
-        : `<div class="empty">No ${esc((x.name || 'of this').toLowerCase())} waiting</div>`}
-      <div class="note">An arkship or logistic ship has to collect it. The save's monthly figures leave it out, as the game does right after loading.${w.full ? ` ${w.full === w.count ? 'All' : w.full} of your waystations ${w.full === 1 ? 'is' : 'are'} full of something, which stops piling up.` : ''}</div>
+    const gain = s => at(s.gathers, k), held = s => at(s.stock, k);
+    const rows = w.stations.filter(s => gain(s) >= 0.05 || held(s) >= 0.5).sort((a, b) => gain(b) - gain(a) || held(b) - held(a));
+    const tot = at(w.total, k), m = Math.max(1e-9, ...rows.map(gain));
+    const row = s => `<div class="row" title="${esc(s.system || '')}: about ${A.num(gain(s), 1)} a month, ${A.num(held(s), 0)} waiting"><span class="nm">${esc(s.system || '–')}</span>${H.bar(gain(s) / m)}<span class="v b1">${gain(s) >= 0.05 ? '+' + A.short(gain(s)) : '–'}</span><span class="v">${held(s) >= 0.5 ? A.short(held(s)) : '–'}</span></div>`;
+    return `<section class="box way">${H.ttl('Your waystations', `<span title="About what they gather a month, together">${H.sg(at(w.gathers, k))}</span>`)}
+      ${rows.length ? `<div class="bars"><div class="row hd"><span></span><span></span><span>A MONTH</span><span>WAITING</span></div>${rows.slice(0, 8).map(row).join('')}${rows.length > 8 ? `<details class="cgrp" style="border:0"><summary><b>${rows.length - 8} MORE</b><span>${H.sg(rows.slice(8).reduce((s, r) => s + gain(r), 0))}</span></summary>${rows.slice(8).map(row).join('')}</details>` : ''}</div>`
+        : `<div class="empty">None gathers ${esc((x.name || 'this').toLowerCase())}</div>`}
+      <div class="note">${tot >= 0.5 ? `${A.short(tot)} waiting in all. ` : ''}What they gather is worked out from the game's rules. It isn't in the monthly figures: an arkship or logistic ship brings it in.${w.full ? ` ${w.full === w.count ? 'All' : w.full} of your waystations ${w.full === 1 ? 'is' : 'are'} full of something, which stops piling up.` : ''}</div>
     </section>`;
   }
-  const GROUPS = [['BASIC', k => !RESEARCH.includes(k) && ['energy', 'minerals', 'food', 'consumer_goods', 'alloys', 'influence', 'unity', 'trade'].includes(k)], ['RESEARCH', k => RESEARCH.includes(k)], ['STRATEGIC', () => true]];
+  const GROUPS = [['BASIC', k => !RESEARCH.includes(k) && [RESERVES, 'energy', 'minerals', 'food', 'consumer_goods', 'alloys', 'influence', 'unity', 'trade'].includes(k)], ['RESEARCH', k => RESEARCH.includes(k)], ['STRATEGIC', () => true]];
   function economy(el, st) {
     const e = st.report.economy;
     if (!e) { el.innerHTML = '<div class="temp">NO ECONOMY DATA IN THIS SAVE.</div>'; return; }
@@ -170,7 +178,7 @@
     const sel = GROUPS.map(([g, f]) => {
       const items = res.filter(r => !seen.has(r.key) && f(r.key));
       items.forEach(r => seen.add(r.key));
-      return items.length ? `<div class="grp">${g}</div>` + items.map(r => `<div class="row ${r.key === k ? 'on' : ''}" data-act="res:${esc(r.key)}" tabindex="0" role="button" aria-pressed="${r.key === k}">${resIcon(r.key, 'ico')}<span class="nm">${esc(r.name)}</span><span class="v">${r.stockpile == null && RESEARCH.includes(r.key) ? '' : H.sh(r.stockpile)}<span>${H.sg(r.net)}</span></span></div>`).join('') : '';
+      return items.length ? `<div class="grp">${g}</div>` + items.map(r => `<div class="row ${r.key === k ? 'on' : ''}" data-act="res:${esc(r.key)}" tabindex="0" role="button" aria-pressed="${r.key === k}">${resIcon(r.key, 'ico')}<span class="nm">${esc(r.name)}</span><span class="v">${r.stockpile == null && RESEARCH.includes(r.key) ? '' : stk(r)}<span>${H.sg(r.net)}</span></span></div>`).join('') : '';
     }).join('');
     out.push(`<section class="box sel">${H.ttl('Resources', `${res.length}`)}<div class="rsel">${sel}</div></section>`);
     // readout
@@ -182,13 +190,14 @@
         <div class="row" style="grid-template-columns:9ch minmax(0,1fr) 8ch;padding:1px 0;margin:0" title="Expenses ${A.num(x.expense, 2)} a month"><span class="dim" style="font-size:12px;letter-spacing:.1em">EXPENSES</span>${H.bar((x.expense || 0) / mx, '', '▓')}<span class="v b1">${H.sh(x.expense)}</span></div>
       </div>
       <div class="ros">
-        ${x.stockpile == null && RESEARCH.includes(k) ? '' : `<div class="ro" title="${A.num(x.stockpile)}"><b>${H.sh(x.stockpile)}</b><span>Stockpile</span></div>`}
+        ${x.pooled || x.stockpile == null && RESEARCH.includes(k) ? '' : `<div class="ro" title="${esc(stkTxt(x))}"><b>${H.sh(x.stockpile)}${x.capacity ? `<small>/ ${A.short(x.capacity)}</small>` : ''}</b><span>${x.level ? 'Stored · ' + esc(x.level.name) : 'Stockpile'}</span></div>`}
         <div class="ro key" title="${A.num(x.net, 2)}"><b>${H.sg(x.net)}</b><span>Net a month</span></div>
         <div class="ro" title="${A.num(x.net_last_month, 2)}"><b>${H.sg(x.net_last_month)}</b><span>Net last month</span></div>
+        ${x.gathers ? `<div class="ro" title="Worked out from the game's rules. It isn't in the monthly figures: a ship brings it in"><b>${H.sg(x.gathers)}</b><span>Waystations, est.</span></div>` : ''}
       </div>
     </section>`);
     // sources / sinks
-    const src = list => (list || []).filter(s => s.amounts && s.amounts[k]).map(s => ({label: s.name, value: s.amounts[k]})).sort((a, b) => b.value - a.value);
+    const src = list => (list || []).filter(s => s.amounts && at(s.amounts, k)).map(s => ({label: s.name, value: at(s.amounts, k)})).sort((a, b) => b.value - a.value);
     const noBudget = e.budget_found === false ? `<div class="empty">Budget <span class="na" title="${H.NF}">${H.NF}</span></div>` : null;
     const barList = (rows, ch, empty) => {
       if (!rows.length) return `<div class="empty">${empty}</div>`;
@@ -208,7 +217,7 @@
     out.push(edBox, '</div>');
     // by colony
     const pl = st.report.planets || [];
-    const byCol = (e.colony_production || []).map(c => ({c, v: (c.net || {})[k], i: pl.findIndex(p => p.name === c.name)})).filter(c => c.v).sort((a, b) => b.v - a.v);
+    const byCol = (e.colony_production || []).map(c => ({c, v: at(c.net || {}, k), i: pl.findIndex(p => p.name === c.name)})).filter(c => c.v).sort((a, b) => b.v - a.v);
     const bm = Math.max(...byCol.map(c => Math.abs(c.v)), 1e-9);
     out.push('<div class="c4">');
     out.push(`<section class="box bycol dvb">${H.ttl('By colony · net', `${byCol.length}`)}<div class="bars">${byCol.map(({c, v, i}) => `<div class="row"${i >= 0 ? ` data-act="planet:${i}" tabindex="0" role="button"` : ''} title="${esc(c.name)}: ${A.signed(v, n => A.num(n, 2))} a month"><span class="nm">${esc(c.name)}</span>${H.dv(v, bm)}<span class="v">${H.sg(v)}</span></div>`).join('') || '<div class="empty">No colony produces or uses this</div>'}</div></section>`, empBox, '</div>');
@@ -224,11 +233,11 @@
     if (!m) return '';
     const rows = [];
     for (const o of m.owned) {
-      const g = (o.deposit_output || {})[k] || 0, u = (o.upkeep || {})[k] || 0;
+      const g = at(o.deposit_output || {}, k), u = at(o.upkeep || {}, k);
       if (g) rows.push({o, v: g});
       if (u) rows.push({o, v: -u});
       // a nomad's furnace: what the waystation there stores isn't in the month's income
-      const s = (o.stored || {})[k] || 0;
+      const s = at(o.stored || {}, k);
       if (s) rows.push({o, v: s, stored: true});
     }
     rows.sort((a, b) => b.v - a.v);
@@ -258,7 +267,7 @@
       <div class="ro"><b>${H.sh(e.total_pops != null ? e.total_pops : e.pops_sum_of_planets)}</b><span>Pops</span></div>
       ${outTile(r)}
       <div class="ro"${nvTile(e)}><b>${cap(e.naval_capacity_used, e.naval_capacity_max)}</b><span>Naval cap.${e.naval ? ' ▸' : ''}</span></div>
-      <div class="ro"><b>${cap(e.starbase_capacity_used, e.starbase_capacity_max)}</b><span>Starbase cap.</span></div>
+      <div class="ro"><b>${cap(e.starbase_capacity_used, e.starbase_capacity_max)}</b><span>${r.header.nomadic ? 'Waystation' : 'Starbase'} cap.</span></div>
     </div>${os.length ? `<div class="sub">ORBITAL STATIONS</div><div class="cnt">${os.map(o => `<div class="row"><span class="nm" style="color:var(--t2)">${esc(o.name)}</span>${H.bar(o.count / om)}<span class="v b1">${A.num(o.count, 0)}</span></div>`).join('')}</div>` : ''}</section>`;
     return [ed, emp];
   }

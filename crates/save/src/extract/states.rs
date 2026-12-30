@@ -36,6 +36,9 @@ pub fn states(gs: &Gamestate, country: &Block, player: u64) -> Result<States> {
                 kind,
                 stage: b.u64("stage").unwrap_or(0) as usize,
                 approach: b.string("approach").filter(|a| !a.is_empty()),
+                progress: b.f64("progress").unwrap_or(0.0),
+                size: (b.block("stage_durations"))
+                    .and_then(|d| d.items.last()?.as_block()?.f64("end")),
             });
         }
     }

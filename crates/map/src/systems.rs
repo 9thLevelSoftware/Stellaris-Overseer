@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use serde::Serialize;
+use stellaris_export::gather::Gatherer;
 use stellaris_export::report::Names;
 use stellaris_save::extract::galaxy::EMPIRE_TYPES;
 use stellaris_save::extract::territory::{guest_station, nomad_station};
@@ -54,15 +55,17 @@ pub struct SystemInfo {
     pub mg: Vec<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub relay: Option<u8>,
-    /// What the system makes a month (colonies before upkeep, worked deposits).
+    /// What the system makes a month: colonies before upkeep and its mining and research
+    /// stations with their owner's bonuses, Dyson Swarms and Arc Furnaces included (`megas.rs`
+    /// has what other megastructures make).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub out: BTreeMap<String, f64>,
     /// Orbital deposits: [all of them, worked by a station].
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub dep: BTreeMap<String, [f64; 2]>,
-    /// Of those, what your waystation there collects, whoever else has stations on them (nomads).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub way: Vec<String>,
+    /// About what your waystation there gathers a month, by the game's rules (nomads).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub way: BTreeMap<String, f64>,
     /// `out` at today's market prices.
     pub w: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -319,12 +322,6 @@ pub fn system_info(cx: &Ctx) -> BTreeMap<u64, SystemInfo> {
     let g = cx.g;
     let names = Names { game: cx.game };
     let w = &cx.game.world;
-    let bonus: BTreeMap<String, f64> = cx
-        .report
-        .megastructures
-        .as_ref()
-        .map(|m| m.station_bonus.clone())
-        .unwrap_or_default();
     let mut hab: BTreeMap<u64, i64> = BTreeMap::new();
     if let Some(c) = &cx.report.colonization {
         for t in &c.targets {
@@ -352,11 +349,9 @@ pub fn system_info(cx: &Ctx) -> BTreeMap<u64, SystemInfo> {
         .map(|b| (b.id.0, b))
         .collect();
 
-    let collects = if cx.nomadic() {
-        stellaris_export::world::waystation_collects(cx.snap, w)
-    } else {
-        BTreeMap::new()
-    };
+    let em = stellaris_export::mods::empire_modifiers(cx.snap, cx.game);
+    let stations = Gatherer::new(cx.snap, cx.game, &em);
+    let gathered = stations.by_system();
 
     let mut out: BTreeMap<u64, SystemInfo> = BTreeMap::new();
     for s in &g.systems {
@@ -403,12 +398,19 @@ pub fn system_info(cx: &Ctx) -> BTreeMap<u64, SystemInfo> {
                     }
                 }
             }
-            if st == Some("mining") && !orb.is_empty() {
+            // from stage 3 a furnace deposit makes nothing by itself, only in a process
+            let furnace = b.deposits.iter().any(|d| d.starts_with("d_arc_furnace"));
+            if st == Some("mining") && (furnace || !orb.is_empty()) {
                 x.station_bodies += 1;
             }
             if let Some(c) = col {
                 for (r, v) in &c.produces {
                     *made.entry(r.clone()).or_default() += v;
+                }
+            } else {
+                // as the game shows it under the system's name
+                for (r, v) in stations.body_makes(b) {
+                    *made.entry(r).or_default() += v;
                 }
             }
             let pops = col.and_then(|c| c.pops).filter(|p| *p > 0.0);
@@ -446,19 +448,10 @@ pub fn system_info(cx: &Ctx) -> BTreeMap<u64, SystemInfo> {
                 ft: (feats > 0 && col.is_none()).then_some(feats),
             });
         }
-        if let Some(c) = collects.get(&s.id) {
-            x.way = x.dep.keys().filter(|r| c.contains(*r)).cloned().collect();
-        }
-        // what it makes: colonies (before upkeep) and worked deposits, with your station bonus in your space
-        let ours = owner == Some(cx.me);
-        for (r, [_, held]) in &x.dep {
-            *made.entry(r.clone()).or_default() += held
-                * (1.0
-                    + if ours {
-                        bonus.get(r).copied().unwrap_or(0.0)
-                    } else {
-                        0.0
-                    });
+        if let Some(c) = gathered.get(&s.id) {
+            x.way = (c.iter())
+                .map(|(r, v)| (r.clone(), (v * 10.0).round() / 10.0))
+                .collect();
         }
         x.w = made
             .iter()

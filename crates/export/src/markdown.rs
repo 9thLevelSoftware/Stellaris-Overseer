@@ -979,7 +979,11 @@ fn render_economy(
             // research is spent as it comes in: the game keeps no stockpile of it
             match row.stockpile {
                 None if row.key.ends_with("_research") => "-".to_string(),
-                v => f.opt(v),
+                None if row.pooled => "in the reserves".to_string(),
+                v => match (row.capacity, &row.level) {
+                    (Some(c), Some(l)) => format!("{} of {} ({})", f.opt(v), f.n(c), l.name),
+                    _ => f.opt(v),
+                },
             },
             f.opt(row.income),
             f.opt(row.expense),
@@ -1015,16 +1019,22 @@ fn render_economy(
         );
         let _ = writeln!(
             o,
-            "- Starbase capacity used/max: {} / {}",
+            "- {} capacity used/max: {} / {}",
+            if e.waystations.is_some() {
+                "Waystation"
+            } else {
+                "Starbase"
+            },
             f.opt(e.starbase_capacity_used),
             f.opt(e.starbase_capacity_max)
         );
         if let Some(w) = &e.waystations {
             let _ = writeln!(
                 o,
-                "- Waystations: {}, {} of them full. Waiting to be collected: {} (kept out of the monthly income; an arkship or logistic ship has to pick it up)",
+                "- Waystations: {}, {} of them full. Together they gather about this much a month, worked out from the game's rules: {}. Waiting to be collected: {}. Neither is in the monthly income: an arkship or logistic ship has to pick it up",
                 w.count,
                 w.full,
+                stock_text(e, f, &w.gathers),
                 stock_text(e, f, &w.total)
             );
         }

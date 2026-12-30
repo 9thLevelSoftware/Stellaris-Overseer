@@ -277,6 +277,12 @@ fn starbases(ctx: &Ctx, station_fleets: &[StationFleet]) -> Result<Vec<Starbase>
             let origin = ship.as_ref()?.path(&["coordinate", "origin"])?.as_u64()?;
             (origin != u64::from(u32::MAX)).then_some(origin)
         });
+        let star_class = match system_id.filter(|_| waystation) {
+            Some(sys) => {
+                block_of(ctx.systems.get(sys.to_string())?).and_then(|s| s.string("star_class"))
+            }
+            None => None,
+        };
         out.push(Starbase {
             id: StarbaseId(id),
             system: system_ref(ctx, system_id)?,
@@ -302,6 +308,7 @@ fn starbases(ctx: &Ctx, station_fleets: &[StationFleet]) -> Result<Vec<Starbase>
                 .flatten(),
             // the networks are a list of their own: see `waylines`
             network: None,
+            star_class,
         });
     }
     Ok(out)
@@ -441,7 +448,8 @@ mod tests {
         let country = gs.parse_path(&["country", "3"]).unwrap().unwrap();
         let r = fleets_and_starbases(&ctx, country.as_block().unwrap()).unwrap();
         assert_eq!(r.starbases.len(), 3);
-        let (mine, _) = bodies(&gs, &ctx, 3, &r.starbases).unwrap();
+        let (mine, _, sites) = bodies(&gs, &ctx, 3, &r.starbases).unwrap();
         assert!(mine.is_empty(), "a nomad has no territory");
+        assert!(sites.iter().all(|s| s.owner == 3) && !sites.is_empty());
     }
 }
